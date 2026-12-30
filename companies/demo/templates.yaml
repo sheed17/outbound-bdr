@@ -2,7 +2,8 @@
 #
 # Placeholders: {first_name} {prospect_company} {company_name} {pitch} {phase_3_pitch} {trigger_line}
 # {trigger_line} is the only part a model writes: one sentence about the trigger, from supplied facts.
-# Code adds the sign-off, opt-out line and postal address to every email.
+# Code lays the email out (greeting, body, closing question, each on its own paragraph) and adds the
+# sign-off and the company footer from companies/demo.yaml. It never changes the words.
 #
 # A template is used only when approved_by names a person AND approved_hash matches the current
 # wording. Editing a subject or body drops the approval. `uv run python evals/samples.py` prints

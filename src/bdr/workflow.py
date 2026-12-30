@@ -51,6 +51,7 @@ from bdr.models import (
 from bdr.rules import (
     PLAIN_UNSUBSCRIBE,
     copy_problems,
+    layout,
     new_text,
     recipient_problems,
     send_blockers,
@@ -385,8 +386,8 @@ class Workflow:
         except ModelCapReached:
             self._cap_alert()
             raise
-        body = with_footer(draft.body, self.company)
-        if problems := copy_problems(body):
+        body = with_footer(layout(draft.body), self.company)
+        if problems := copy_problems(body, company=self.company):
             raise RuntimeError(f"draft failed copy rules: {problems}")
 
         now = self.now()
@@ -503,7 +504,7 @@ class Workflow:
             original = None
             if edited_body is not None:
                 body = with_footer(edited_body, self.company)
-                if problems := copy_problems(body, cold=m.answers_message_id is None):
+                if problems := copy_problems(body, cold=m.answers_message_id is None, company=self.company):
                     return "copy_problems:" + ",".join(problems)
                 original, m.body = m.body, body
             approval = Approval(
@@ -1008,8 +1009,8 @@ class Workflow:
         except ModelCapReached:
             self._cap_alert()
             raise
-        body = with_footer(draft.body, self.company)
-        if problems := copy_problems(body, cold=False):
+        body = with_footer(layout(draft.body), self.company)
+        if problems := copy_problems(body, cold=False, company=self.company):
             raise RuntimeError(f"reply draft failed copy rules: {problems}")
         now = self.now()
         expires = add_business_days(now, 1, self.settings)

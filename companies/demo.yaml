@@ -10,7 +10,12 @@ product_facts:
   - Free tasting on site, about 30 minutes
 sender_name: Rasheed
 sender_domains: [CHANGE_ME.com]
-postal_address: CHANGE_ME   # an address you can really receive mail at, such as a PO box
+signoff:                    # the last line of every email
+  name: Rasheed Samady
+  title: BDR
+  phone: ""                 # left out when empty
+  company: Deskpour
+footer: ""                  # proof: no opt-out line or postal address. Live mode refuses to send with an empty footer.
 hubspot:                    # from `bdr.cli hubspot-setup` on the Deskpour Proof developer test account
   portal_id: "248585668"
   pipeline_id: "2880434906"   # BDR Proof

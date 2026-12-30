@@ -153,10 +153,46 @@ def test_new_text_strips_html_and_outlook_quotes():
     assert new_text(raw) == "Yes please\nThursday?"
 
 
-def test_footer_is_added_once_with_sender_and_address():
+def test_signoff_is_added_once_with_no_opt_out_line_or_address():
     once = with_footer(CLEAN, PROFILE)
     assert with_footer(once, PROFILE) == once
-    assert once.endswith(f"{PROFILE.sender_name}, {PROFILE.name}\n{OPT_OUT_LINE}\n{PROFILE.postal_address}")
+    assert once == CLEAN + "\n\nRasheed Samady, BDR | Deskpour"
+    assert OPT_OUT_LINE not in once and "CHANGE_ME" not in once
+
+
+def test_a_company_footer_goes_under_the_signoff():
+    with_legal = PROFILE.model_copy(update={"footer": 'Reply "stop" to opt out.\nPO Box 1, Oakland CA'})
+    once = with_footer(CLEAN, with_legal)
+    assert once.endswith('Rasheed Samady, BDR | Deskpour\n\nReply "stop" to opt out.\nPO Box 1, Oakland CA')
+    assert with_footer(once, with_legal) == once
+    assert copy_problems(once, company=with_legal) == []
+
+
+@pytest.mark.parametrize(
+    "signoff,line",
+    [
+        (
+            {"name": "Rasheed Samady", "title": "BDR", "phone": "", "company": "Deskpour"},
+            "Rasheed Samady, BDR | Deskpour",
+        ),
+        (
+            {"name": "Rasheed Samady", "title": "BDR", "phone": "415-555-0100", "company": "Deskpour"},
+            "Rasheed Samady, BDR | 415-555-0100 | Deskpour",
+        ),
+        ({"name": "Rasheed Samady", "company": "Deskpour"}, "Rasheed Samady | Deskpour"),
+    ],
+)
+def test_signoff_line_skips_what_is_empty(signoff, line):
+    from bdr.company import SignOff
+
+    assert SignOff(**signoff).line() == line
+
+
+def test_old_emails_with_the_opt_out_footer_still_strip_cleanly():
+    from bdr.rules import body_without_footer
+
+    old = CLEAN + "\n\nRasheed, Deskpour\n" + OPT_OUT_LINE + "\nCHANGE_ME"
+    assert body_without_footer(old, PROFILE) == CLEAN
 
 
 @pytest.mark.parametrize(
@@ -179,8 +215,8 @@ def test_clean_copy_passes():
     assert copy_problems(CLEAN) == []
 
 
-def test_footer_words_do_not_count_toward_length():
-    assert copy_problems(with_footer("word " * 85, PROFILE)) == []
+def test_signoff_words_do_not_count_toward_length():
+    assert copy_problems(with_footer("word " * 85, PROFILE), company=PROFILE) == []
 
 
 def test_reply_skips_only_the_length_check():
@@ -188,10 +224,56 @@ def test_reply_skips_only_the_length_check():
     assert copy_problems("word " * 120 + " $5", cold=False) == ["pricing"]
 
 
-def test_footer_without_postal_address_is_blocked(db, make):
+def test_email_without_our_signoff_is_blocked(db, make):
     c, m = make()
-    m.body = m.body.replace(PROFILE.postal_address, "")
+    m.body = m.body.replace(PROFILE.signoff.line(), "Rasheed")
     assert blockers(db, c, m) == ["footer_missing"]
+
+
+def test_live_mode_refuses_to_send_with_an_empty_footer(db, make):
+    c, m = make()
+    live = Settings(_env_file=None, mode="live", company="realco")
+    assert "footer_required" in send_blockers(db, c, m, live, company=PROFILE)
+    with_legal = PROFILE.model_copy(update={"footer": "PO Box 1, Oakland CA"})
+    m.body = with_footer(CLEAN, with_legal)
+    assert "footer_required" not in send_blockers(db, c, m, live, company=with_legal)
+
+
+def test_proof_mode_sends_with_an_empty_footer(db, make):
+    assert PROFILE.footer == ""
+    assert blockers(db, *make()) == []
+
+
+@pytest.mark.parametrize(
+    "before,after",
+    [
+        (  # John 2a: the greeting shares a line with the sentence
+            "Hey Dana, wanted to make sure this didn't get flagged to spam.",
+            "Hey Dana,\n\nWanted to make sure this didn't get flagged to spam.",
+        ),
+        (  # John 3a: greeting on the body line, question already apart
+            "Hey Dana, wanted to share a bit more. Our brewer is fast.\n\nAny opposition to sharing more?",
+            "Hey Dana,\n\nWanted to share a bit more. Our brewer is fast.\n\nAny opposition to sharing more?",
+        ),
+        (  # a closing question at the end of the last paragraph moves to its own line
+            "Hi Dana,\n\nThanks for asking. A tasting takes about 30 minutes. Does Thursday work?",
+            "Hi Dana,\n\nThanks for asking. A tasting takes about 30 minutes.\n\nDoes Thursday work?",
+        ),
+        (  # already laid out: unchanged
+            CLEAN,
+            CLEAN,
+        ),
+        (  # no closing question: unchanged after the greeting
+            "Hi Dana, I certainly don't want to make myself a pest. I'd love to connect.",
+            "Hi Dana,\n\nI certainly don't want to make myself a pest. I'd love to connect.",
+        ),
+    ],
+)
+def test_layout_moves_lines_and_keeps_words(before, after):
+    from bdr.rules import layout
+
+    assert layout(before) == after
+    assert [w.lower() for w in before.split()] == [w.lower() for w in after.split()]  # same words
 
 
 def test_new_text_handles_a_wrapped_gmail_quote_header():

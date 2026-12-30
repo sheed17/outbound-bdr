@@ -376,7 +376,7 @@ class ClaudeWriter:
                 raise DraftFailed([f"model_refused:{e}"]) from None
             line, problems = check(out)
             _, body = self._render(t, contact, company, profile, line)
-            problems += copy_problems(with_footer(body, profile))
+            problems += copy_problems(with_footer(body, profile), company=profile)
             if not problems:
                 return line, getattr(out, "facts_used", [])
             previous = line
@@ -400,7 +400,7 @@ class ClaudeWriter:
     def write_follow_up(self, contact, company, step, profile, avoid_templates=()) -> Draft:
         t = self._template(step, contact, avoid_templates)
         subject, body = self._render(t, contact, company, profile)
-        if problems := copy_problems(with_footer(body, profile)):
+        if problems := copy_problems(with_footer(body, profile), company=profile):
             raise DraftFailed([f"template_breaks_rules:{t.id}:{p}" for p in problems])
         return Draft(subject=subject, body=body, facts_used=[], template=t.ref)
 
@@ -453,7 +453,7 @@ class ClaudeWriter:
             problems = [f"fact_not_supplied:{f}" for f in out.facts_used if f not in facts]
             if _DENIES_AUTOMATION.search(body):
                 problems.append("denies_automation")
-            problems += copy_problems(with_footer(body, profile), cold=False)
+            problems += copy_problems(with_footer(body, profile), cold=False, company=profile)
             problems += unsupported_details(body, source)
             if not problems:
                 return Draft(

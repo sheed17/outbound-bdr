@@ -46,6 +46,7 @@ If a plan and the design disagree, follow the plan and tell me.
 - `uv run python -m bdr.worker`: worker
 - Railway web: https://outbound-bdr-production.up.railway.app (`curl …/health` should return `{"status":"ok","mode":"proof"}`)
 - Railway shell: `railway ssh -i ~/.ssh/railway_alf --service worker -- /app/.venv/bin/python ...` (pipe a script in with `- < script.py`)
+- Commands on Railway: `/app/.venv/bin/python -m bdr.cli <command>`, never plain `python -m bdr.cli`. Locally: `uv run python -m bdr.cli <command>`
 
 ## Railway access
 - Reading logs and the database is fine without asking. Database reads run in a read-only transaction.

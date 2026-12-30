@@ -15,7 +15,7 @@ from bdr.company import load_company
 from bdr.config import Settings
 from bdr.jobs import enqueue
 from bdr.models import Approval, Flag, Message
-from bdr.rules import body_without_footer, copy_problems, with_footer
+from bdr.rules import body_without_footer, copy_problems, ending, with_footer
 
 log = logging.getLogger(__name__)
 
@@ -84,13 +84,13 @@ def build_bolt_app(settings: Settings, session_factory: sessionmaker[Session], c
             return
         with session_factory() as s:
             m = s.get(Message, int(action["value"]))
-            subject, text, status = m.subject, body_without_footer(m.body or ""), m.status
+            subject, text, status = m.subject, body_without_footer(m.body or "", company), m.status
         if status != "draft":
             refuse(body, f"This draft is no longer open ({status}).")
             return
         card = card_of(body)
         meta = {"message_id": int(action["value"]), "channel": card["channel"], "ts": card["ts"]}
-        footer = with_footer("", company).strip()
+        footer = ending(company)
         slack.views_open(
             trigger_id=body["trigger_id"],
             view={
@@ -129,7 +129,7 @@ def build_bolt_app(settings: Settings, session_factory: sessionmaker[Session], c
             return
         with session_factory() as s:
             cold = s.get(Message, meta["message_id"]).answers_message_id is None
-        if problems := copy_problems(with_footer(text, company), cold=cold):
+        if problems := copy_problems(with_footer(text, company), cold=cold, company=company):
             why = ", ".join(p.replace("_", " ") for p in problems)
             ack(response_action="errors", errors={"body": f"This breaks the email rules: {why}."})
             return
