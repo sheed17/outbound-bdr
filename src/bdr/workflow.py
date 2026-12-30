@@ -23,7 +23,15 @@ from bdr.adapters.crm import Crm
 from bdr.adapters.mailer import InboundEmail, Mailer, MailEvent, MailRejected
 from bdr.agents.reply_reader import Reader, ReplyRead
 from bdr.agents.writer import Writer
-from bdr.clock import PT, add_business_days, follow_up_at, in_send_window, next_send_slot, offer_slots
+from bdr.clock import (
+    PT,
+    add_business_days,
+    add_working_hours,
+    follow_up_at,
+    in_send_window,
+    next_send_slot,
+    offer_slots,
+)
 from bdr.company import CompanyProfile, load_company
 from bdr.config import Settings
 from bdr.jobs import Handler, Reschedule, enqueue
@@ -39,7 +47,7 @@ from bdr.models import (
     Suppression,
     Trigger,
 )
-from bdr.rules import OPT_OUT_LINE, copy_problems, send_blockers, with_footer
+from bdr.rules import copy_problems, new_text, recipient_problems, send_blockers, strip_ours, with_footer
 from bdr.states import SEQUENCE_STATES, TERMINAL_STATES, Event, State, transition
 
 log = logging.getLogger(__name__)
@@ -97,7 +105,12 @@ DELETION_OR_LEGAL = re.compile(
     r"\b(delete|erase|remove) (my|our) (data|information|info)\b|\blawyer|\blegal\b", re.I
 )
 REPLY_NUDGE = timedelta(minutes=30)
-REPLY_BACKUP = timedelta(hours=2)
+REPLY_BACKUP_WORKING_HOURS = 2
+OWNER_REMINDER_DAYS = 2
+NIGHTLY_AT = time(2)
+CONTACT_LIMITS = {"main": 1, "side": 2}
+# While a person handles a thread, only these still act on their own.
+ACT_ALONE = ("unsubscribe", "sensitive", "firm_no", "wrong_person", "auto_reply")
 CALL_GAP_DAYS = 3
 MAX_UNANSWERED_CALLS = 5
 CALL_ORDER = {"interested_reply": 1, "promised_date": 2, "top_company": 3, "follow_up": 4, "no_answer": 5}
@@ -149,13 +162,16 @@ class Workflow:
             "crm_log_email": self._h_crm_log_email,
             "crm_call_task": self._h_crm_call_task,
             "crm_deal": self._h_crm_deal,
-            "nightly_check": lambda p: self.check_forgotten(),
+            "nightly_check": self._h_nightly_check,
         }
 
     # ------------------------------------------------------------------ helpers
 
     @staticmethod
     def _lock(s: Session, contact_id: int) -> Contact:
+        """The company row first, then the contact: anything touching colleagues waits its turn."""
+        company_id = s.scalar(select(Contact.company_id).where(Contact.id == contact_id))
+        s.execute(select(Company.id).where(Company.id == company_id).with_for_update())
         return s.get(Contact, contact_id, with_for_update=True, populate_existing=True)
 
     @staticmethod
@@ -219,7 +235,9 @@ class Workflow:
 
     def _colleagues(self, s: Session, c: Contact) -> list[Contact]:
         ids = s.scalars(
-            select(Contact.id).where(Contact.company_id == c.company_id, Contact.id != c.id)
+            select(Contact.id)
+            .where(Contact.company_id == c.company_id, Contact.id != c.id)
+            .order_by(Contact.id)
         ).all()
         return [self._lock(s, i) for i in ids]
 
@@ -291,13 +309,33 @@ class Workflow:
 
     # ------------------------------------------------------------------ starting and drafting
 
-    def start(self, contact_id: int) -> None:
+    def _slot_free(self, s: Session, company_id: int, role: str, exclude: int = 0) -> bool:
+        """At most one main contact and two side contacts per company at once."""
+        active = s.scalar(
+            select(func.count())
+            .select_from(Contact)
+            .where(
+                Contact.company_id == company_id,
+                Contact.role == role,
+                Contact.id != exclude,
+                Contact.state.not_in(tuple(TERMINAL_STATES)),
+                (Contact.step > 0) | (Contact.state != State.READY),  # started, not just created
+            )
+        )
+        return active < CONTACT_LIMITS[role]
+
+    def start(self, contact_id: int) -> bool:
         with self.sf.begin() as s:
             c = self._lock(s, contact_id)
             if c.state is not State.READY or c.step:
-                return
+                return False
+            if not self._slot_free(s, c.company_id, c.role, exclude=c.id):
+                self._stop(s, c, Event.STOP, "company contact limit")
+                self._alert(s, f"{c.email} was not started: the company is at its contact limit.")
+                return False
             self._job(s, "crm_upsert", dedupe=f"crm_upsert:{c.id}:{c.sequence_no}", contact_id=c.id)
             self._job(s, "draft", contact_id=c.id, step=1)
+            return True
 
     def _h_draft(self, p: dict) -> None:
         cid, step, reapprove = p["contact_id"], p["step"], p.get("reapprove", False)
@@ -482,6 +520,17 @@ class Workflow:
             temporary = [b for b in blockers if b in TEMPORARY_BLOCKERS]
             permanent = [b for b in blockers if b not in TEMPORARY_BLOCKERS]
             if permanent:
+                if set(permanent) & STOPPING_BLOCKERS and not self._main_blocked(s, c):
+                    bad = [x for x in m.cc or [] if recipient_problems(s, x, self.settings)]
+                    m.status = "cancelled"
+                    self._decision(
+                        s,
+                        c,
+                        "cc_blocked",
+                        f"Email to {c.email} was cancelled: CC {', '.join(bad)} can't be emailed. "
+                        "Redraft without them, or stop?",
+                    )
+                    return
                 self._blocked(s, c, m, permanent)
                 return
             if temporary:
@@ -527,6 +576,11 @@ class Workflow:
             .where(Message.thread_ref.is_not(None))
             .order_by(Message.id)
             .limit(1)
+        )
+
+    def _main_blocked(self, s: Session, c: Contact) -> bool:
+        return (
+            bool(recipient_problems(s, c.email, self.settings)) or s.get(Company, c.company_id).do_not_contact
         )
 
     def _blocked(self, s: Session, c: Contact, m: Message, reasons: list[str]) -> None:
@@ -691,8 +745,11 @@ class Workflow:
                 )
             return
         text = m.body or ""
-        if PLAIN_UNSUBSCRIBE.match(text) or OPT_OUT_LINE.lower() in text.lower():
+        text = strip_ours(new_text(text), self.company)  # quoted text and our footer are never theirs
+        if PLAIN_UNSUBSCRIBE.match(text):
             result = ReplyRead(category="unsubscribe", confidence=1.0)
+        elif not text:
+            result = ReplyRead(category="unclear", confidence=0.0)
         else:
             result = self.reader.read(text, thread, self.now().astimezone(PT).date())
         with self.sf.begin() as s:
@@ -712,6 +769,12 @@ class Workflow:
             cat = "unclear"
         if cat == "soft_no" and c.soft_nos >= 1:
             cat = "firm_no"  # a second soft no counts as a firm no
+        if c.open_decision == "owner_handling" and cat not in ACT_ALONE:
+            self._alert(
+                s,
+                f"<@{self.settings.reply_owner_slack_id}> {c.email} wrote again in a thread you handle.",
+            )
+            return
         self._cancel_unsent(s, c)
         self._cancel_timers(s, c.id, kinds=("quiet", "over", "reply_draft", "decision_reminder"))
         co = s.get(Company, c.company_id)
@@ -835,6 +898,11 @@ class Workflow:
     def _referral(self, s: Session, c: Contact, r: ReplyRead) -> None:
         email = r.referred_email.strip().lower()
         exists_already = s.scalar(select(exists().where(func.lower(Contact.email) == email)))
+        if not self._slot_free(s, c.company_id, "side"):
+            self._alert(
+                s, f"{c.email} referred {email}, but the company is at its contact limit. No intro drafted."
+            )
+            return
         if self._is_suppressed(s, email) or exists_already:
             self._alert(
                 s, f"{c.email} referred {email}, who is suppressed or already a contact. No intro drafted."
@@ -884,6 +952,9 @@ class Workflow:
         if problems := copy_problems(body, cold=False):
             raise RuntimeError(f"reply draft failed copy rules: {problems}")
         now = self.now()
+        expires = add_business_days(now, 1, self.settings)
+        if offer:  # never let them pick a time we can no longer honour
+            expires = max(min(expires, offer[0] - timedelta(hours=24)), now + timedelta(hours=1))
         with self.sf.begin() as s:
             c = self._lock(s, cid)
             if c.state is not State.CONVERSING:
@@ -897,15 +968,14 @@ class Workflow:
                 idempotency_key=key,
                 answers_message_id=answers,
                 thread_ref=src.thread_ref,
-                expires_at=add_business_days(now, 1, self.settings),
+                expires_at=expires,
                 created_at=now,
             )
             s.add(m)
             s.flush()
             self._post_draft(s, c, m, nudge_at=now + REPLY_NUDGE, kind="nudge_reply")
-            self._job(
-                s, "backup_reply", run_at=now + REPLY_BACKUP, contact_id=cid, message_id=m.id, backup=True
-            )
+            backup_at = add_working_hours(now, REPLY_BACKUP_WORKING_HOURS, self.settings)
+            self._job(s, "backup_reply", run_at=backup_at, contact_id=cid, message_id=m.id, backup=True)
 
     def _h_resume(self, p: dict) -> None:
         with self.sf.begin() as s:
@@ -937,6 +1007,8 @@ class Workflow:
             c = self._lock(s, p["contact_id"])
             if c.state is not State.CONVERSING or self._newer_reply(s, c.id, p["anchor"]):
                 return
+            if c.open_decision == "owner_handling":
+                return
             self._fire(s, c, Event.CONVERSATION_QUIET)
             last_in = s.scalar(
                 select(func.max(Message.id)).where(Message.contact_id == c.id, Message.direction == "in")
@@ -956,6 +1028,8 @@ class Workflow:
         with self.sf.begin() as s:
             c = self._lock(s, p["contact_id"])
             if c.state is not State.CONVERSING or self._newer_reply(s, c.id, p["anchor"]):
+                return
+            if c.open_decision == "owner_handling":
                 return
             self._cancel_unsent(s, c)
             self._cancel_timers(s, c.id)
@@ -978,6 +1052,7 @@ class Workflow:
             reason=reason,
             brief=f"{reason.replace('_', ' ')}: {c.first_name} at company {c.company_id}",
             due_at=due_at,
+            sequence_no=c.sequence_no,
             created_at=self.now(),
         )
         s.add(task)
@@ -1002,6 +1077,7 @@ class Workflow:
                         due_at=self.now(),
                         status="done",
                         outcome=outcome,
+                        sequence_no=c.sequence_no,
                         created_at=self.now(),
                     )
                 )
@@ -1106,7 +1182,11 @@ class Workflow:
 
     def _call_reason(self, s: Session, c: Contact, now: datetime, today: date) -> str | None:
         calls = s.scalars(
-            select(CallTask.created_at).where(CallTask.contact_id == c.id, CallTask.outcome == "no_answer")
+            select(CallTask.created_at).where(
+                CallTask.contact_id == c.id,
+                CallTask.outcome == "no_answer",
+                CallTask.sequence_no == c.sequence_no,
+            )
         ).all()
         if len(calls) >= MAX_UNANSWERED_CALLS:
             return None
@@ -1176,19 +1256,35 @@ class Workflow:
                 )
             elif choice == "continue":
                 self._continue(s, c)
-            elif choice == "redraft" and reason == "reply_rejected":
-                last_in = s.scalar(
-                    select(func.max(Message.id)).where(Message.contact_id == c.id, Message.direction == "in")
-                )
-                self._job(s, "reply_draft", contact_id=c.id, answers=last_in, kind="answer")
-            elif choice == "self":
+            elif choice == "redraft" and reason in ("reply_rejected", "cc_blocked"):
+                if c.state is State.SENDING:  # a sequence email: same step, a new draft and a new approval
+                    self._job(s, "draft", contact_id=c.id, step=c.step + 1, reapprove=True)
+                else:
+                    last_in = s.scalar(
+                        select(func.max(Message.id)).where(
+                            Message.contact_id == c.id, Message.direction == "in"
+                        )
+                    )
+                    self._job(s, "reply_draft", contact_id=c.id, answers=last_in, kind="answer")
+            elif choice == "self":  # a person answers; we remind them until they hand it back or close it
+                self._cancel_timers(s, c.id, kinds=("quiet", "over", "reply_draft"))
+                c.open_decision = "owner_handling"
                 self._job(
                     s,
-                    "over",
-                    run_at=add_business_days(self.now(), 5, self.settings),
+                    "decision_reminder",
+                    run_at=add_business_days(self.now(), OWNER_REMINDER_DAYS, self.settings),
                     contact_id=c.id,
-                    anchor=s.scalar(select(func.max(Message.id))) or 0,
+                    reason="owner_handling",
+                    text="You said you'd answer this one. Hand it back, or close it?",
+                    every=OWNER_REMINDER_DAYS,
                 )
+            elif choice == "hand_back":
+                self._continue(s, c)
+            elif choice == "close":
+                if c.state is State.CONVERSING:
+                    self._cancel_unsent(s, c)
+                    self._cancel_timers(s, c.id)
+                    self._fire(s, c, Event.CONVERSATION_OVER, reason=f"closed by {by}")
             else:
                 raise ValueError(f"unknown choice {choice}")
 
@@ -1252,13 +1348,15 @@ class Workflow:
             self._job(
                 s, "decision_card", contact_id=c.id, reason=c.open_decision, text=p["text"] or "Reminder"
             )
+            every = p.get("every", 1)
             self._job(
                 s,
                 "decision_reminder",
-                run_at=add_business_days(self.now(), 1, self.settings),
+                run_at=add_business_days(self.now(), every, self.settings),
                 contact_id=c.id,
                 reason=c.open_decision,
                 text=p["text"],
+                every=every,
             )
 
     # ------------------------------------------------------------------ suppression and the kill switch
@@ -1278,7 +1376,7 @@ class Workflow:
             match = func.split_part(func.lower(Contact.email), "@", 2).in_(values)
         else:
             match = func.lower(Contact.email).in_(values)
-        for cid in s.scalars(select(Contact.id).where(match)).all():
+        for cid in s.scalars(select(Contact.id).where(match).order_by(Contact.company_id, Contact.id)).all():
             c = self._lock(s, cid)
             self._fire(s, c, Event.REPLY_UNSUBSCRIBE, reason)
             self._end_sequence(s, c)
@@ -1412,6 +1510,21 @@ class Workflow:
                 if not (has_job or has_message):
                     out.append(c.id)
             return out
+
+    def ensure_schedules(self, now: datetime | None = None) -> None:
+        """Schedules the next nightly check at 02:00 Pacific, once."""
+        local = (now or self.now()).astimezone(PT)
+        night = local.date() + timedelta(days=0 if local.time() < NIGHTLY_AT else 1)
+        self._schedule_night(night)
+
+    def _schedule_night(self, night: date) -> None:
+        with self.sf.begin() as s:
+            run_at = datetime.combine(night, NIGHTLY_AT, PT).astimezone(UTC)
+            self._job(s, "nightly_check", run_at=run_at, dedupe=f"nightly:{night}", night=night.isoformat())
+
+    def _h_nightly_check(self, p: dict) -> None:
+        self.check_forgotten()
+        self._schedule_night(date.fromisoformat(p["night"]) + timedelta(days=1))
 
     def check_forgotten(self) -> None:
         missing = self.forgotten_contacts()

@@ -192,3 +192,14 @@ def test_footer_without_postal_address_is_blocked(db, make):
     c, m = make()
     m.body = m.body.replace(PROFILE.postal_address, "")
     assert blockers(db, c, m) == ["footer_missing"]
+
+
+def test_new_text_handles_a_wrapped_gmail_quote_header():
+    raw = 'Yes please.\n\nOn Tue, Feb 9, 2027 at 10:00 AM Rasheed\n<r@demo.test> wrote:\n> Reply "stop"'
+    assert new_text(raw) == "Yes please."
+
+
+def test_strip_ours_removes_our_footer_lines():
+    from bdr.rules import strip_ours
+
+    assert strip_ours(with_footer("Thanks, sounds good.", PROFILE), PROFILE) == "Thanks, sounds good."

@@ -123,6 +123,9 @@ class CallTask(_Row, Base):
     status: Mapped[str] = mapped_column(String(16), default="open")  # open | done
     outcome: Mapped[str | None] = mapped_column(String(32))
     external_id: Mapped[str | None] = mapped_column(String(64))
+    sequence_no: Mapped[int] = mapped_column(
+        Integer, default=1, server_default=text("1")
+    )  # unanswered calls are counted per sequence
 
 
 class Approval(_Row, Base):

@@ -54,4 +54,6 @@ class FakeReader:
         if self.down:
             raise ServiceDown("reader unavailable")
         self.calls.append(body)
+        if not self.queue:
+            return ReplyRead(category="unclear", confidence=0.0)
         return self.queue.pop(0)

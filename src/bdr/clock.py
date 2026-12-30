@@ -40,6 +40,29 @@ def in_send_window(now: datetime, settings: Settings) -> bool:
     return is_business_day(local.date(), settings) and WINDOW_START <= local.time() < WINDOW_END
 
 
+def add_working_hours(now: datetime, hours: float, settings: Settings) -> datetime:
+    """Counts only 9:00 to 17:00 Pacific on business days. Demo mode counts clock hours."""
+    if settings.demo_mode:
+        return (now + timedelta(hours=hours)).astimezone(UTC)
+    remaining = timedelta(hours=hours)
+    local = now.astimezone(PT)
+    while True:
+        day = local.date()
+        if not is_business_day(day, settings) or local.time() >= WINDOW_END:
+            day += timedelta(days=1)
+            while not is_business_day(day, settings):
+                day += timedelta(days=1)
+            local = datetime.combine(day, WINDOW_START, PT)
+            continue
+        if local.time() < WINDOW_START:
+            local = datetime.combine(day, WINDOW_START, PT)
+        left_today = datetime.combine(day, WINDOW_END, PT) - local
+        if remaining <= left_today:
+            return (local + remaining).astimezone(UTC)
+        remaining -= left_today
+        local = datetime.combine(day, WINDOW_END, PT)
+
+
 def follow_up_at(now: datetime, settings: Settings) -> datetime:
     if settings.demo_mode:
         return (now + DEMO_WAIT).astimezone(UTC)

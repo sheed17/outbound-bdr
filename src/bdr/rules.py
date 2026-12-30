@@ -73,7 +73,8 @@ def with_footer(body: str, company: CompanyProfile) -> str:
 
 
 _QUOTE_HEADERS = re.compile(
-    r"^(?:On .+wrote:|-{2,}\s*Original Message\s*-{2,}|From: .+|_{5,}|Sent from my .+)\s*$", re.I | re.M
+    r"^(?:On .+(?:\n.*)?wrote:|-{2,}\s*Original Message\s*-{2,}|From: .+|_{5,}|Sent from my .+)\s*$",
+    re.I | re.M,
 )
 _SIGNATURE = re.compile(r"^(?:--|—|__)\s*$", re.M)
 
@@ -91,6 +92,27 @@ def new_text(raw: str) -> str:
             text = text[: m.start()]
     lines = [ln.rstrip() for ln in text.splitlines() if not ln.lstrip().startswith(">")]
     return "\n".join(lines).strip()
+
+
+def strip_ours(text: str, company: CompanyProfile) -> str:
+    """Removes our own sign-off, opt-out line and address, so our words never count as theirs."""
+    ours = {
+        f"{company.sender_name}, {company.name}".lower(),
+        OPT_OUT_LINE.lower(),
+        company.postal_address.lower(),
+    }
+    lines = [ln for ln in text.splitlines() if ln.strip().lstrip("> ").lower() not in ours]
+    return "\n".join(lines).strip()
+
+
+def recipient_problems(session: Session, email: str, settings: Settings) -> list[str]:
+    """Why this one address may not receive mail: not on the proof allowlist, or suppressed."""
+    out = []
+    if settings.mode == "proof" and email.strip().lower() not in settings.allowed_recipient_set:
+        out.append("recipient_not_allowed")
+    if _is_suppressed(session, email):
+        out.append("suppressed")
+    return out
 
 
 def _is_suppressed(session: Session, email: str) -> bool:
@@ -133,12 +155,8 @@ def send_blockers(
     flag = session.get(Flag, "sending_paused")
     if flag and flag.value == "true":
         out.append("sending_paused")
-    if settings.mode == "proof" and any(
-        r.strip().lower() not in settings.allowed_recipient_set for r in recipients
-    ):
-        out.append("recipient_not_allowed")
-    if any(_is_suppressed(session, r) for r in recipients):
-        out.append("suppressed")
+    problems = {p for r in recipients for p in recipient_problems(session, r, settings)}
+    out.extend(p for p in ("recipient_not_allowed", "suppressed") if p in problems)
     if session.get(Company, contact.company_id).do_not_contact:
         out.append("do_not_contact")
     if message.status != "approved":

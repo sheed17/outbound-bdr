@@ -54,3 +54,27 @@ def test_offer_slots_skip_holidays():
 
 def test_send_slot_skips_holidays():
     assert next_send_slot(pt(2026, 12, 23, 18), S) == pt(2027, 1, 4, 9)
+
+
+def test_working_hours_roll_to_next_morning():
+    from bdr.clock import add_working_hours
+
+    assert add_working_hours(pt(2027, 2, 9, 16), 2, S) == pt(2027, 2, 10, 10)
+
+
+def test_working_hours_skip_weekends_and_quiet_days():
+    from bdr.clock import add_working_hours
+
+    assert add_working_hours(pt(2027, 2, 12, 16, 30), 2, S) == pt(2027, 2, 16, 10, 30)  # Feb 15 is quiet
+
+
+def test_working_hours_before_the_window_start_at_nine():
+    from bdr.clock import add_working_hours
+
+    assert add_working_hours(pt(2027, 2, 9, 7), 2, S) == pt(2027, 2, 9, 11)
+
+
+def test_working_hours_in_demo_mode_are_clock_hours():
+    from bdr.clock import add_working_hours
+
+    assert add_working_hours(pt(2027, 2, 6, 23), 2, DEMO) == pt(2027, 2, 7, 1)
