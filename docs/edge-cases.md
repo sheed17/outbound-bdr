@@ -80,6 +80,9 @@ How this system can break and what it must do instead. From a stress test of all
 | 50 | True but creepy: permit cost, floor, tenure | Never mention it | P3 T5 |
 | 51 | A data source quietly breaks | Say so; don't report a quiet day | P2 T1, T3, P3 T1 |
 | 52 | Remote staff are counted as in-office | Confirm near-cutoff sizes on the call | P3 T3 |
+| 77 | A 3,000-person company has 90 people in the Bay Area | Count the Bay Area, not worldwide: under the cap, so it can qualify | P3 T3 |
+| 78 | A company over 250 in the Bay Area replies with interest | A person handles it like any reply; the cap is for cold outreach only | P3 T5 |
+| 79 | Someone at a company over the cap publicly asks for a vendor | Flag it for a person; send no email | P3 T2, T5 |
 
 ## People and rules
 

@@ -27,6 +27,7 @@ If a plan and the design disagree, follow the plan and tell me.
 8. A stored reply blocks all sending to that person until it has been read.
 9. No contact is ever left without a next step.
 10. No secrets in code, logs, tests or commits.
+11. Cold outreach goes only to companies with at most `max_bay_area_employees` (250) Bay Area employees. Over that is `too_large_for_outbound`: no research beyond the size check and no cold email. The cap never applies to people who come to us (replies, inbound forms, website visitors, referrals, leads a rep adds by hand): they go to a person at any size.
 
 ## How we work
 - Speed matters. Build exactly the current task, nothing extra.
