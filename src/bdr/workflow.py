@@ -105,6 +105,7 @@ ADVANCING_KINDS = (
 ENGAGED = ("meeting", "question", "objection", "referral", "soft_no")
 INTERESTED = ("meeting", "question", "objection")
 CONFIDENCE_FLOOR = 0.75
+RECENT_OPENINGS = 4  # the writer sees this many of the newest first-email openings
 DELETION_OR_LEGAL = re.compile(
     r"\b(delete|erase|remove) (my|our) (data|information|info)\b|\blawyer|\blegal\b", re.I
 )
@@ -359,6 +360,18 @@ class Workflow:
                 .where(Contact.company_id == c.company_id, Contact.id != c.id, Message.step == 1)
             ).all()
             avoid = [self.opening(b) for b in colleague_bodies if b]
+            recent = s.scalars(  # the newest opening lines anywhere, so "Saw" stays rare
+                select(Message.body)
+                .where(
+                    Message.step == 1,
+                    Message.direction == "out",
+                    Message.contact_id != c.id,
+                    Message.status != "cancelled",
+                )
+                .order_by(Message.id.desc())
+                .limit(RECENT_OPENINGS)
+            ).all()
+            recent_openings = [self.opening(b) for b in recent if b]
             avoid_templates = list(  # two people at one company never get the same version
                 s.scalars(
                     select(Message.template)
@@ -374,7 +387,9 @@ class Workflow:
             )
         try:
             if step == 1:
-                draft = self.writer.write_first(c, co, trigger, self.company, avoid, avoid_templates)
+                draft = self.writer.write_first(
+                    c, co, trigger, self.company, avoid, avoid_templates, recent_openings
+                )
                 if self.opening(draft.body) in avoid:
                     raise RuntimeError("writer repeated a colleague's opening")
             else:

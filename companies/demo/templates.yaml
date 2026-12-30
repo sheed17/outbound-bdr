@@ -10,7 +10,8 @@
 #
 # John's phases are the default. Henry's are alternates, used only when every approved John
 # version for that phase has already gone to someone at the same company.
-# Version "a" of each John phase is the plan's wording; every other version is new wording.
+# Version "a" of each John phase is the plan's wording.
+# Approved for the proof by Rasheed on 2026-12-29. Never use "last note" wording.
 
 templates:
   # ---------------------------------------------------------------- John, Phase 1
@@ -18,8 +19,8 @@ templates:
     phase: 1
     style: john
     version: 1
-    approved_by: null
-    approved_hash: null
+    approved_by: Rasheed
+    approved_hash: "38a7cd19d03e"
     subject: "{prospect_company}, {company_name}"
     body: |-
       Hey {first_name},
@@ -30,28 +31,12 @@ templates:
 
       Open to a quick chat?
 
-  - id: john-1b
-    phase: 1
-    style: john
-    version: 1
-    approved_by: null
-    approved_hash: null
-    subject: "{prospect_company}, {company_name}"
-    body: |-
-      Hey {first_name},
-
-      {trigger_line}
-
-      {pitch} I'd love 10 to 15 minutes to learn how coffee works at {prospect_company} today.
-
-      Open to a quick chat?
-
   - id: john-1c
     phase: 1
     style: john
     version: 1
-    approved_by: null
-    approved_hash: null
+    approved_by: Rasheed
+    approved_hash: "a8ac2839b4ef"
     subject: "{prospect_company}, {company_name}"
     body: |-
       Hey {first_name},
@@ -67,39 +52,19 @@ templates:
     phase: 2
     style: john
     version: 1
-    approved_by: null
-    approved_hash: null
+    approved_by: Rasheed
+    approved_hash: "f14c2782b421"
     subject: "{prospect_company}, {company_name}"
     body: |-
       Hey {first_name}, wanted to make sure this didn't get flagged to spam.
-
-  - id: john-2b
-    phase: 2
-    style: john
-    version: 1
-    approved_by: null
-    approved_hash: null
-    subject: "{prospect_company}, {company_name}"
-    body: |-
-      Hey {first_name}, wanted to make sure my last note didn't land in spam.
-
-  - id: john-2c
-    phase: 2
-    style: john
-    version: 1
-    approved_by: null
-    approved_hash: null
-    subject: "{prospect_company}, {company_name}"
-    body: |-
-      Hey {first_name}, bumping this up in case it got caught in a spam filter.
 
   # ---------------------------------------------------------------- John, Phase 3
   - id: john-3a
     phase: 3
     style: john
     version: 1
-    approved_by: null
-    approved_hash: null
+    approved_by: Rasheed
+    approved_hash: "ca83a7644d64"
     bare_no_is_unclear: true
     subject: "{prospect_company}, {company_name}"
     body: |-
@@ -107,47 +72,24 @@ templates:
 
       Any opposition to sharing more about the office's current coffee offering?
 
-  - id: john-3b
-    phase: 3
-    style: john
-    version: 1
-    approved_by: null
-    approved_hash: null
-    bare_no_is_unclear: true
-    subject: "{prospect_company}, {company_name}"
-    body: |-
-      Hey {first_name}, a little more about {company_name}. {phase_3_pitch}
-
-      Any opposition to sharing how coffee works at {prospect_company} today?
-
   # ---------------------------------------------------------------- John, Phase 4
   - id: john-4a
     phase: 4
     style: john
     version: 1
-    approved_by: null
-    approved_hash: null
+    approved_by: Rasheed
+    approved_hash: "d741409716c0"
     subject: "{prospect_company}, {company_name}"
     body: |-
       Hi {first_name}, I certainly don't want to make myself a pest. {company_name} helps companies use coffee as a way to elevate their in-office experience. If you consider coffee a perk, or would like to explore options to improve your current offering, I'd love to connect.
-
-  - id: john-4b
-    phase: 4
-    style: john
-    version: 1
-    approved_by: null
-    approved_hash: null
-    subject: "{prospect_company}, {company_name}"
-    body: |-
-      Hi {first_name}, I don't want to be a pest, so this is my last note. {company_name} helps companies use coffee to elevate their in-office experience. If you consider coffee a perk, or want to explore improving your current offering, I'd love to connect.
 
   # ---------------------------------------------------------------- Henry, Phase 1
   - id: henry-1a
     phase: 1
     style: henry
     version: 1
-    approved_by: null
-    approved_hash: null
+    approved_by: Rasheed
+    approved_hash: "3c37bd025ee2"
     subject: "{prospect_company} x {company_name}"
     body: |-
       Hey {first_name},
@@ -162,8 +104,8 @@ templates:
     phase: 1
     style: henry
     version: 1
-    approved_by: null
-    approved_hash: null
+    approved_by: Rasheed
+    approved_hash: "65e41e2c8742"
     subject: "{prospect_company} x {company_name}"
     body: |-
       Hey {first_name},
@@ -179,8 +121,8 @@ templates:
     phase: 2
     style: henry
     version: 1
-    approved_by: null
-    approved_hash: null
+    approved_by: Rasheed
+    approved_hash: "39b5565ba7c4"
     subject: "{prospect_company} x {company_name}"
     body: |-
       Hey {first_name},
@@ -193,8 +135,8 @@ templates:
     phase: 2
     style: henry
     version: 1
-    approved_by: null
-    approved_hash: null
+    approved_by: Rasheed
+    approved_hash: "8283f37d09b7"
     subject: "{prospect_company} x {company_name}"
     body: |-
       Hey {first_name},
@@ -208,8 +150,8 @@ templates:
     phase: 3
     style: henry
     version: 1
-    approved_by: null
-    approved_hash: null
+    approved_by: Rasheed
+    approved_hash: "5f0823d55d60"
     subject: "{prospect_company} x {company_name}"
     body: |-
       Hey {first_name},
@@ -222,8 +164,8 @@ templates:
     phase: 3
     style: henry
     version: 1
-    approved_by: null
-    approved_hash: null
+    approved_by: Rasheed
+    approved_hash: "d41e0749924d"
     subject: "{prospect_company} x {company_name}"
     body: |-
       Hey {first_name},
@@ -237,22 +179,10 @@ templates:
     phase: 4
     style: henry
     version: 1
-    approved_by: null
-    approved_hash: null
+    approved_by: Rasheed
+    approved_hash: "489346731c23"
     subject: "{prospect_company} x {company_name}"
     body: |-
       Hi {first_name},
 
       Haven't heard back, so I'm guessing your current setup is working for now. If it's ever worth revisiting, I'm happy to share what that looks like.
-
-  - id: henry-4b
-    phase: 4
-    style: henry
-    version: 1
-    approved_by: null
-    approved_hash: null
-    subject: "{prospect_company} x {company_name}"
-    body: |-
-      Hi {first_name},
-
-      I'll make this my last note so I don't become that coffee email in your inbox. If coffee at {prospect_company} is ever worth a fresh look, I'm happy to help.

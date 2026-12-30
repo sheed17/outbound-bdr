@@ -40,6 +40,15 @@ BANNED_PHRASES = (
     "touch base",
     "quick question",
     "i wanted to reach out",
+    # "last note" wording: we may come back later, so no email ever says it is the final one
+    "last note",
+    "final note",
+    "last email",
+    "final email",
+    "last message",
+    "final message",
+    "one last",
+    "my last outreach",
 )
 
 _LINK = re.compile(r"https?://|www\.|\b[a-z0-9-]+\.(?:com|net|org|io|co|ai|app|us|biz|info)\b", re.I)

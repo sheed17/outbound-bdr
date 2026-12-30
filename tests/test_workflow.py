@@ -1230,6 +1230,17 @@ def test_colleagues_never_get_the_same_template(wf):
     assert firsts[1][3] == ("fake-1@v1",)  # the second contact was told to avoid the first one's template
 
 
+def test_writer_sees_the_last_four_openings_from_any_company(wf):
+    ids = [
+        wf.started(email, company_id=wf.company(name=f"Co{i}", domain=f"co{i}.test"))
+        for i, email in enumerate(TEST_INBOXES[:6])
+    ]
+    calls = [c for c in wf.writer.calls if c[0] == "first"]
+    assert calls[0][4] == ()
+    newest_first = [Workflow.opening(wf.draft(cid).body) for cid in reversed(ids[1:5])]
+    assert list(calls[5][4]) == newest_first
+
+
 def test_failed_draft_asks_a_person_then_redrafts(wf):
     from bdr.agents.llm import DraftFailed
 

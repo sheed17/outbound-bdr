@@ -30,7 +30,9 @@ How this system can break and what it must do instead. From a stress test of all
 | 80 | A bare "no" to "Any opposition to sharing more?" | It can mean "go ahead": a person reads it, no model | P1 T6 |
 | 81 | The writer cannot meet the copy rules after 2 retries | A decision card: redraft or stop. Nothing is sent | P1 T6 |
 | 82 | Someone edits an approved template's wording | The approval no longer counts until a person approves the new wording | P1 T6 |
-| 83 | A trigger mentions money ("raised a $40M Series B") | The line may not repeat the figure; pricing check retries it | P1 T6 |
+| 83 | A trigger mentions money ("raised a $40M Series B") | The line never mentions funding or any amount; it retries | P1 T6 |
+| 84 | The trigger is about the reader ("Lena joined as VP of People", sent to Lena) | Speak to them: "Congrats on the new role", never in the third person | P1 T6 |
+| 85 | Bad news, or neutral news like a return-to-office rule | Never "Congrats on" | P1 T6 |
 
 ## Timing and systems
 

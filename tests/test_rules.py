@@ -203,3 +203,10 @@ def test_strip_ours_removes_our_footer_lines():
     from bdr.rules import strip_ours
 
     assert strip_ours(with_footer("Thanks, sounds good.", PROFILE), PROFILE) == "Thanks, sounds good."
+
+
+@pytest.mark.parametrize(
+    "body", ["I'll make this my last note.", "This is my final email.", "One last note from me."]
+)
+def test_last_note_wording_is_banned(body):
+    assert "banned_phrase" in copy_problems(body)
