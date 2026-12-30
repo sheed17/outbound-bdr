@@ -5,6 +5,10 @@ person to Sign in with Slack; Slack returns them to /slack/oauth/callback, where
 ask Slack who they are, check the workspace, and only then hand the MCP client our own code. Our access
 and refresh tokens are random, stored only as SHA-256 hashes, and carry the Slack user id as `subject`.
 
+Anyone can register a client, and a person already signed in to Slack is sent straight back. So a code only
+ever goes to `mcp_redirect_uris` (Claude's own callbacks): checked at registration, at /authorize and again
+before the code is handed over. Without that, a link could send a rep's access to someone else.
+
 Slack tokens are never stored: we use the one we get only to ask who signed in."""
 
 import hashlib
@@ -17,8 +21,10 @@ from mcp.server.auth.provider import (
     AccessToken,
     AuthorizationCode,
     AuthorizationParams,
+    AuthorizeError,
     OAuthAuthorizationServerProvider,
     RefreshToken,
+    RegistrationError,
     TokenError,
     construct_redirect_uri,
 )
@@ -58,6 +64,10 @@ class SlackSignIn(OAuthAuthorizationServerProvider[AuthorizationCode, RefreshTok
         self.http = http or httpx.Client(timeout=20)
         self.now = clock or (lambda: datetime.now(UTC))
         self.callback = settings.public_url.rstrip("/") + CALLBACK_PATH
+        self.allowed_redirects = {u.strip() for u in settings.mcp_redirect_uris.split(",") if u.strip()}
+
+    def _redirect_allowed(self, uri) -> bool:
+        return str(uri) in self.allowed_redirects  # exact match: no prefixes, no wildcards
 
     # ------------------------------------------------------------------ storage
 
@@ -78,6 +88,11 @@ class SlackSignIn(OAuthAuthorizationServerProvider[AuthorizationCode, RefreshTok
             return OAuthClientInformationFull.model_validate(g.data) if g else None
 
     async def register_client(self, client_info: OAuthClientInformationFull) -> None:
+        uris = client_info.redirect_uris or []
+        if not uris or not all(self._redirect_allowed(u) for u in uris):
+            raise RegistrationError(
+                error="invalid_redirect_uri", error_description="Only Claude can connect to ALF."
+            )
         client_info.scope = SCOPE  # the only scope there is; what a person may do is checked per tool
         with self.sf.begin() as s:
             self._put(s, "client", client_info.client_id, None, data=client_info.model_dump(mode="json"))
@@ -85,6 +100,8 @@ class SlackSignIn(OAuthAuthorizationServerProvider[AuthorizationCode, RefreshTok
     # ------------------------------------------------------------------ the Slack round trip
 
     async def authorize(self, client: OAuthClientInformationFull, params: AuthorizationParams) -> str:
+        if not self._redirect_allowed(params.redirect_uri):
+            raise AuthorizeError(error="invalid_request", error_description="Only Claude can connect to ALF.")
         state, nonce = secrets.token_urlsafe(32), secrets.token_urlsafe(16)
         pending = {
             "redirect_uri": str(params.redirect_uri),
@@ -117,6 +134,8 @@ class SlackSignIn(OAuthAuthorizationServerProvider[AuthorizationCode, RefreshTok
                 raise SignInRefused("This sign-in expired or was already used. Start again from Claude.")
             pending, client_id = dict(g.data), g.client_id
             s.delete(g)  # one use only
+        if not self._redirect_allowed(pending["redirect_uri"]):  # the list may have changed since
+            raise SignInRefused("Only Claude can connect to ALF.")
         if error or not slack_code:
             raise SignInRefused(f"Slack did not sign you in ({error or 'no code'}).")
         user = self._who_signed_in(slack_code)

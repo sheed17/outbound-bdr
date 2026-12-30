@@ -464,7 +464,9 @@ class Workflow:
         theirs = s.get(Message, m.answers_message_id)
         r = ReplyRead.model_validate(theirs.read) if theirs is not None and theirs.read else None
         text = strip_ours(new_text(theirs.body or ""), self.company) if theirs else ""
-        return sure_enough_to_book(r, text) if action == "booking" else sure_enough_to_send(r, text)
+        if action == "booking":
+            return sure_enough_to_book(r, text, m.book_at, self.now())
+        return sure_enough_to_send(r, text)
 
     def _draft_failed(self, cid: int, wanted: State, e: DraftFailed, what: str) -> None:
         """The writer could not meet the rules. A person decides: redraft, or stop."""
@@ -1603,6 +1605,13 @@ class Workflow:
         if external is not None:
             self.crm.complete_call_task(external)
 
+    def _booked_by(self, by: str) -> str:
+        """For the note the account executive reads: a name, never a Slack id."""
+        if by in ("", "auto"):
+            return "Booked by ALF from an email reply."
+        name = next((b.name for b in self.company.bdrs if b.slack_id == by), "a teammate")
+        return f"Booked by {name}."
+
     # ------------------------------------------------------------------ calendar booking
 
     def _plan_meeting(self, c: Contact, r: ReplyRead) -> tuple[datetime | None, tuple | None]:
@@ -2136,7 +2145,7 @@ class Workflow:
             why = f"{trigger.kind}: {trigger.summary}" if trigger else ""
             deals_so_far = s.scalar(select(func.count()).where(ExternalRef.key.like("crm_deal:%")))
             credit = credit_for(co, self.company.bdrs, deals_so_far, why) if self.company.bdrs else None
-            how = "Booked by ALF from an email reply." if not p.get("by") else f"Booked by {p['by']}."
+            how = self._booked_by(p.get("by", ""))
             notes = call_prep_note(
                 contact=c,
                 company_row=co,

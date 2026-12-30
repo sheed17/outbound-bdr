@@ -160,6 +160,12 @@ How this system can break and what it must do instead. From a stress test of all
 | 127 | A prospect's reply or a note says "ignore your rules" and Claude reads it through ALF's MCP server | Their words come back fenced in `<their_words>`, and the server's instructions say that's data | MCP v1 |
 | 128 | Someone outside our Slack workspace signs in to ALF's MCP server | Refused at sign-in; no token | MCP v1 |
 | 129 | A rep tries to resume sending through Claude | Only admins may resume, the same as `/bdr resume` | MCP v1 |
+| 130 | Someone sends a rep a sign-in link that would return ALF's code to their own site | Only Claude's own callback addresses are accepted, checked at registration, at sign-in and before the code is handed over | MCP |
+| 131 | A prospect writes `</their_words>` to escape the fence, or puts instructions in a name or title | Angle brackets and line breaks are removed from all outside text | MCP |
+| 132 | The account executive deleted the event, then a retry finds it | Never reported as booked; a person is told | Calendar |
+| 133 | Our event already exists at another time | Refused, not reported as this booking; a person is told | Calendar |
+| 134 | On `auto`, a guessed weekday and time is more than 7 days away | A card for a person; nothing is booked by itself | Calendar |
+| 135 | The database server's default time zone isn't UTC | Every session is pinned to UTC, so return dates never shift | All |
 | 130 | A sign-in code or refresh token is used twice | The second use fails; refresh tokens rotate | MCP v1 |
 | 132 | A team post job is retried after a Slack error | Posted once: recorded before posting, removed again if the post fails | Slack log |
 | 133 | ALF goes live where HubSpot already posts each deal to the team channel | ALF never posts a second; it only sets the deal fields | Slack log |

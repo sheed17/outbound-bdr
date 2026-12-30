@@ -214,6 +214,27 @@ def test_on_auto_a_doubtful_or_priced_meeting_still_goes_to_a_person(session_fac
     assert not h.calendar.events and answer(h, cid).id in h.chat.approvals
 
 
+def test_on_auto_a_weekday_and_time_this_week_books_but_a_later_one_goes_to_a_person(session_factory):
+    h = booking(session_factory, autonomy=ALL_AUTO)
+    cid = meeting(h, chosen=None, suggested=AT)  # "Thursday at 10am", two days away
+    assert len(h.calendar.events) == 1 and h.get(cid).state is State.BOOKED
+
+
+def test_on_auto_a_guessed_time_more_than_a_week_out_goes_to_a_person(session_factory):
+    h = booking(session_factory, autonomy=ALL_AUTO)
+    cid = meeting(h, chosen=None, suggested=AT + timedelta(days=14))
+    m = answer(h, cid)
+    assert not h.calendar.events and m.book_at == AT + timedelta(days=14) and m.id in h.chat.approvals
+
+
+@pytest.mark.parametrize(
+    ("by", "says"), [("auto", "by ALF"), ("U0D14FACDCL", "by Rasheed Samady"), ("U-else", "by a teammate")]
+)
+def test_the_prep_note_names_who_booked_never_a_slack_id(session_factory, by, says):
+    note = booking(session_factory).wf._booked_by(by)
+    assert says in note and "U0D" not in note and "auto" not in note
+
+
 def test_booking_needs_its_own_level_even_when_replies_are_auto(session_factory):
     h = booking(session_factory, autonomy="first_email=auto,reply=auto")
     cid = meeting(h)

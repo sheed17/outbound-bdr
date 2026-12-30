@@ -5,6 +5,7 @@ On either level, every send check still runs: ALLOWED_RECIPIENTS, the daily cap,
 """
 
 import re
+from datetime import datetime, timedelta
 
 ACTIONS = ("first_email", "follow_up", "reply", "booking")
 LEVELS = ("approve", "auto")
@@ -13,6 +14,7 @@ LEVELS = ("approve", "auto")
 # contracts, unhappy people and anything unclear always go to a BDR.
 AUTO_REPLY_KINDS = {"question", "soft_no", "referral", "check_back"}
 SURE = 0.9
+NEAR = timedelta(days=7)  # "Tuesday at 10am" means one day only this close
 MONEY_OR_TERMS = re.compile(
     r"\$|\b(?:price|prices|pricing|cost|costs|costing|how much|fee|fees|budget|discount|contract|contracts"
     r"|terms|invoice|quote|lease|rent|pay|payment|billing)\b",
@@ -57,8 +59,11 @@ def sure_enough_to_send(read, their_text: str) -> bool:
     return not MONEY_OR_TERMS.search(asked)
 
 
-def sure_enough_to_book(read, their_text: str) -> bool:
-    """A meeting books itself only when they clearly asked to meet, with no money or terms in it."""
+def sure_enough_to_book(read, their_text: str, book_at: datetime, now: datetime) -> bool:
+    """A meeting books itself only when they clearly asked to meet, at a time they made clear, with no money
+    or terms in it. Clear means an exact date and time, or a weekday and time within the next 7 days."""
     if read is None or read.category != "meeting" or read.confidence < SURE:
+        return False
+    if read.chosen_time != book_at and not (read.suggested_time == book_at and book_at <= now + NEAR):
         return False
     return not MONEY_OR_TERMS.search(" ".join([their_text or "", *read.open_questions]))
