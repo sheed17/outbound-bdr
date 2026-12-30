@@ -60,7 +60,7 @@
 
 **Interfaces — Produces:** `CompanyProfile(name, slug, pitch, phase_3_pitch, product_facts: list[str], sender_name, sender_domains: list[str], postal_address, quiet_days, do_not_pitch, outsourced_employers, hubspot: HubSpotIds)` and `load_company(slug) -> CompanyProfile`; `HubSpotIds(portal_id, pipeline_id, discovery_stage_id, bdr_owner_id, ae_owner_id, agent_owner_id)`; `Settings` and `get_settings() -> Settings`; `session_scope() -> ContextManager[Session]`; FastAPI `app`; pytest fixture `db` giving a clean Postgres session per test.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 ```python
 def test_proof_mode_is_default(monkeypatch):
@@ -93,11 +93,11 @@ def test_health(client):
     assert client.get("/health").json() == {"status": "ok", "mode": "proof"}
 ```
 
-- [ ] **Step 2: Run** `uv run pytest -q`. Expected: import errors.
-- [ ] **Step 3: Implement.** `companies/demo.yaml` already exists in the starter kit. `Settings` has one field per line of `.env.example`. Compose runs Postgres 16 on port 5433. CI runs ruff and pytest against a Postgres service. The Dockerfile serves both processes: `uvicorn bdr.web:app` and `python -m bdr.worker`.
-- [ ] **Step 4: Run** `docker compose up -d && uv run pytest -q && uv run ruff check`. Expected: pass.
+- [x] **Step 2: Run** `uv run pytest -q`. Expected: import errors.
+- [x] **Step 3: Implement.** `companies/demo.yaml` already exists in the starter kit. `Settings` has one field per line of `.env.example`. Compose runs Postgres 16 on port 5433. CI runs ruff and pytest against a Postgres service. The Dockerfile serves both processes: `uvicorn bdr.web:app` and `python -m bdr.worker`.
+- [x] **Step 4: Run** `docker compose up -d && uv run pytest -q && uv run ruff check`. Expected: pass.
 - [ ] **Step 5: Deploy.** Create the Railway project with Postgres and the web service. Expected: `curl https://<url>/health` returns the JSON above.
-- [ ] **Step 6: Commit** `feat: scaffold with config, database and health check`
+- [x] **Step 6: Commit** `feat: scaffold with config, database and health check`
 
 ### Task 2: Tables and state machine
 
@@ -143,7 +143,7 @@ def test_health(client):
 
 Reply drafts live on the `Message` row only. Drafting, approving, rejecting or sending one never fires `DRAFTED`, `APPROVED` or `REJECTED` on the contact.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 ```python
 @pytest.mark.parametrize("state", list(State))
@@ -181,10 +181,10 @@ def test_cannot_approve_without_a_draft():
 
 Add one parametrized test for every row, and one random-walk test: 10,000 runs of 60 events never exceed 4 sent emails and never leave SUPPRESSED.
 
-- [ ] **Step 2: Run** `uv run pytest tests/test_states.py -q`. Expected: fail.
-- [ ] **Step 3: Implement** `next_state` with no database access, then models and migration.
-- [ ] **Step 4: Run** `uv run alembic upgrade head && uv run pytest -q`. Expected: pass.
-- [ ] **Step 5: Commit** `feat: contact state machine and tables`
+- [x] **Step 2: Run** `uv run pytest tests/test_states.py -q`. Expected: fail.
+- [x] **Step 3: Implement** `next_state` with no database access, then models and migration.
+- [x] **Step 4: Run** `uv run alembic upgrade head && uv run pytest -q`. Expected: pass.
+- [x] **Step 5: Commit** `feat: contact state machine and tables`
 
 ### Task 3: Send gate and copy checks
 
@@ -192,7 +192,7 @@ Add one parametrized test for every row, and one random-walk test: 10,000 runs o
 
 **Interfaces — Produces:** `send_blockers(session, contact, message, settings) -> list[str]` (empty means allowed); `copy_problems(body: str, cold: bool = True) -> list[str]`; `OPT_OUT_LINE = "Reply \"stop\" and I won't email you again."`; `with_footer(body, company) -> str`; `new_text(raw: str) -> str` drops quoted text, signatures and HTML`
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 ```python
 def test_proof_mode_blocks_unknown_recipient(...):   # -> ["recipient_not_allowed"]
@@ -220,8 +220,8 @@ def test_clean_copy_passes():
     assert copy_problems("Hey Dana,\n\nSaw Northlake is opening on Howard St.\n\nOpen to a quick chat?") == []
 ```
 
-- [ ] **Step 2: Run**, expect failure. **Step 3: Implement.** `send_blockers` checks every recipient, including CC. It runs `copy_problems` on the final text, after human edits. Code adds the footer after editing, on all four emails. `cold=False` skips only the length check and allows no other exceptions. **Step 4: Run**, expect pass.
-- [ ] **Step 5: Commit** `feat: send gate and copy rules`
+- [x] **Step 2: Run**, expect failure. **Step 3: Implement.** `send_blockers` checks every recipient, including CC. It runs `copy_problems` on the final text, after human edits. Code adds the footer after editing, on all four emails. `cold=False` skips only the length check and allows no other exceptions. **Step 4: Run**, expect pass.
+- [x] **Step 5: Commit** `feat: send gate and copy rules`
 
 ### Task 4: Business time and job queue
 
@@ -229,7 +229,7 @@ def test_clean_copy_passes():
 
 **Interfaces — Produces:** `follow_up_at(now, settings) -> datetime`; `next_send_slot(now, settings) -> datetime`; `offer_slots(now) -> tuple[datetime, datetime]`; `enqueue(session, kind, payload, run_at=None, dedupe_key=None) -> bool`; `run_due_jobs(session_factory, handlers: dict[str, Callable], now) -> int`
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 ```python
 def test_three_business_days_skips_weekend():      # Thu 10:00 PT -> Tue 10:00 PT
@@ -247,8 +247,8 @@ def test_holidays_are_not_business_days():         # Wed Dec 23 + 3 = Wed Jan 6,
 def test_offer_slots_skip_holidays():
 ```
 
-- [ ] **Step 2: Run**, expect failure. **Step 3: Implement.** Send window is 9:00 to 17:00 Pacific on weekdays; demo mode ignores it. Holidays and quiet days come from the company profile. Compute in America/Los_Angeles, store UTC. Retries wait 1, 5, 25 and 125 minutes. On shutdown the worker finishes its job and takes no more. Unknown job kinds are left alone. The worker polls every 2 seconds. **Step 4: Run**, expect pass.
-- [ ] **Step 5: Commit** `feat: business clock and postgres job queue`
+- [x] **Step 2: Run**, expect failure. **Step 3: Implement.** Send window is 9:00 to 17:00 Pacific on weekdays; demo mode ignores it. Holidays and quiet days come from the company profile. Compute in America/Los_Angeles, store UTC. Retries wait 1, 5, 25 and 125 minutes. On shutdown the worker finishes its job and takes no more. Unknown job kinds are left alone. The worker polls every 2 seconds. **Step 4: Run**, expect pass.
+- [x] **Step 5: Commit** `feat: business clock and postgres job queue`
 
 ### Task 5: The whole loop, with fakes
 
@@ -348,7 +348,7 @@ A person owns every real reply. The system reads it, alerts the reply owner at o
 - A reply from someone suppressed is stored and a human is alerted. Nothing is drafted.
 - Drafts expire after 3 business days, or when the trigger expires. Reply drafts expire after 1, or 24 hours before the first time they offer. Reply drafts nudge the owner at 30 minutes and go to the backup at 2 working hours. Sequence drafts nudge at 1 business day.
 
-- [ ] **Step 1: Pass A, the happy path. Write failing tests**
+- [x] **Step 1: Pass A, the happy path. Write failing tests**
 
 ```python
 def test_happy_path_books_a_meeting(wf):
@@ -361,8 +361,8 @@ def test_edited_body_is_sent_and_original_kept(wf):
 def test_booking_stops_other_contacts_at_company(wf):
 ```
 
-- [ ] **Step 2: Implement, run, commit** `feat: happy path on fake adapters`
-- [ ] **Step 3: Pass B, nothing goes out that should not. Write failing tests**
+- [x] **Step 2: Implement, run, commit** `feat: happy path on fake adapters`
+- [x] **Step 3: Pass B, nothing goes out that should not. Write failing tests**
 
 ```python
 def test_double_approve_sends_once(wf):
@@ -382,8 +382,8 @@ def test_out_of_office_after_email_four_never_sends_a_fifth(wf):
 def test_cc_recipients_pass_the_send_gate(wf):
 ```
 
-- [ ] **Step 4: Implement, run, commit** `feat: send safety`
-- [ ] **Step 5: Pass C, nobody gets lost. Write failing tests**
+- [x] **Step 4: Implement, run, commit** `feat: send safety`
+- [x] **Step 5: Pass C, nobody gets lost. Write failing tests**
 
 ```python
 def test_no_active_contact_without_next_action(wf):       # also run after every other workflow test
@@ -414,8 +414,8 @@ def test_send_recorded_after_reply_race(wf):              # message sent, contac
 def test_call_task_timeout_then_retry_creates_one_task(wf):  # ExternalRef
 ```
 
-- [ ] **Step 6: Implement.** Idempotency key: `f"{contact_id}:{sequence_no}:{step}"` for sequence emails and `f"reply:{received_id}"` for replies. Each outside action is its own job with its own `dedupe_key`.
-- [ ] **Step 7: Run** `uv run pytest -q`. Expected: pass. **Commit** `feat: no lost contacts`
+- [x] **Step 6: Implement.** Idempotency key: `f"{contact_id}:{sequence_no}:{step}"` for sequence emails and `f"reply:{received_id}"` for replies. Each outside action is its own job with its own `dedupe_key`.
+- [x] **Step 7: Run** `uv run pytest -q`. Expected: pass. **Commit** `feat: no lost contacts`
 
 ### Task 6: Writer and reply reader
 

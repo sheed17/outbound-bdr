@@ -1,0 +1,182 @@
+"""Tables. Times are stored in UTC."""
+
+from datetime import UTC, date, datetime
+from typing import Any
+
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Date,
+    DateTime,
+    Enum,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from bdr.db import Base
+from bdr.states import State
+
+Json = JSON().with_variant(JSONB(), "postgresql")
+Utc = DateTime(timezone=True)
+
+
+def utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+class _Row:
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(Utc, default=utcnow, server_default=text("now()"))
+
+
+class Company(_Row, Base):
+    __tablename__ = "companies"
+    name: Mapped[str] = mapped_column(String(200))
+    domain: Mapped[str | None] = mapped_column(String(200), index=True)
+    city: Mapped[str | None] = mapped_column(String(100))
+    hubspot_id: Mapped[str | None] = mapped_column(String(64))
+    tier: Mapped[str] = mapped_column(String(16), default="standard")  # "top" | "standard"
+    do_not_contact: Mapped[bool] = mapped_column(Boolean, default=False)
+    rest_until: Mapped[date | None] = mapped_column(
+        Date
+    )  # after a firm no, nobody here is emailed until then
+
+
+class Trigger(_Row, Base):
+    __tablename__ = "triggers"
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(64))
+    summary: Mapped[str] = mapped_column(Text)
+    source_url: Mapped[str | None] = mapped_column(Text)
+    occurred_on: Mapped[date | None] = mapped_column(Date)
+    expires_on: Mapped[date | None] = mapped_column(Date)
+
+
+class Contact(_Row, Base):
+    __tablename__ = "contacts"
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
+    first_name: Mapped[str] = mapped_column(String(100))
+    last_name: Mapped[str | None] = mapped_column(String(100))
+    title: Mapped[str | None] = mapped_column(String(200))
+    email: Mapped[str] = mapped_column(String(320), unique=True)
+    phone: Mapped[str | None] = mapped_column(String(40))
+    phone_type: Mapped[str | None] = mapped_column(String(20))
+    do_not_call: Mapped[bool] = mapped_column(Boolean, default=False)
+    state: Mapped[State] = mapped_column(
+        Enum(State, native_enum=False, length=32, values_callable=lambda e: [m.value for m in e]),
+        default=State.READY,
+    )
+    state_reason: Mapped[str | None] = mapped_column(Text)
+    step: Mapped[int] = mapped_column(Integer, default=0)
+    max_step: Mapped[int] = mapped_column(Integer, default=4)
+    role: Mapped[str] = mapped_column(String(8), default="main")  # "main" | "side"
+    sequence_no: Mapped[int] = mapped_column(Integer, default=1)
+    resume_at: Mapped[datetime | None] = mapped_column(Utc)
+    hubspot_id: Mapped[str | None] = mapped_column(String(64))
+    open_decision: Mapped[str | None] = mapped_column(String(32))  # a card is waiting on a person
+    soft_nos: Mapped[int] = mapped_column(Integer, default=0)
+
+
+MESSAGE_STATUSES = ("draft", "approved", "sending", "queued", "sent", "cancelled", "received", "needs_human")
+
+
+class Message(_Row, Base):
+    __tablename__ = "messages"
+    __table_args__ = (
+        Index(
+            "uq_messages_idempotency_live",
+            "idempotency_key",
+            unique=True,
+            postgresql_where=text("status <> 'cancelled'"),
+        ),
+    )
+    contact_id: Mapped[int | None] = mapped_column(ForeignKey("contacts.id"), index=True)
+    direction: Mapped[str] = mapped_column(String(4))  # "out" | "in"
+    step: Mapped[int | None] = mapped_column(Integer)
+    subject: Mapped[str | None] = mapped_column(Text)
+    body: Mapped[str | None] = mapped_column(Text)
+    cc: Mapped[list[str]] = mapped_column(Json, default=list)
+    status: Mapped[str] = mapped_column(String(16))
+    provider_id: Mapped[str | None] = mapped_column(String(200), unique=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(200))
+    thread_ref: Mapped[str | None] = mapped_column(String(200))
+    category: Mapped[str | None] = mapped_column(String(32))
+    answers_message_id: Mapped[int | None] = mapped_column(ForeignKey("messages.id"))
+    expires_at: Mapped[datetime | None] = mapped_column(Utc)
+    sent_at: Mapped[datetime | None] = mapped_column(Utc)
+    read: Mapped[dict[str, Any] | None] = mapped_column(Json)  # the reply reader's result, for inbound mail
+
+
+class CallTask(_Row, Base):
+    __tablename__ = "call_tasks"
+    contact_id: Mapped[int] = mapped_column(ForeignKey("contacts.id"), index=True)
+    reason: Mapped[str] = mapped_column(String(32))
+    brief: Mapped[str] = mapped_column(Text, default="")
+    due_at: Mapped[datetime] = mapped_column(Utc)
+    status: Mapped[str] = mapped_column(String(16), default="open")  # open | done
+    outcome: Mapped[str | None] = mapped_column(String(32))
+    external_id: Mapped[str | None] = mapped_column(String(64))
+    sequence_no: Mapped[int] = mapped_column(
+        Integer, default=1, server_default=text("1")
+    )  # unanswered calls are counted per sequence
+
+
+class Approval(_Row, Base):
+    __tablename__ = "approvals"
+    message_id: Mapped[int] = mapped_column(ForeignKey("messages.id"), index=True)
+    decision: Mapped[str] = mapped_column(String(16))
+    decided_by: Mapped[str] = mapped_column(String(64))
+    original_body: Mapped[str | None] = mapped_column(Text)
+    seconds_open: Mapped[float | None] = mapped_column(Float)
+
+
+class Job(_Row, Base):
+    __tablename__ = "jobs"
+    __table_args__ = (Index("ix_jobs_due", "status", "run_at"),)
+    kind: Mapped[str] = mapped_column(String(64))
+    payload: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)
+    run_at: Mapped[datetime] = mapped_column(Utc, default=utcnow)
+    status: Mapped[str] = mapped_column(
+        String(16), default="pending"
+    )  # pending|running|done|failed|cancelled
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    dedupe_key: Mapped[str | None] = mapped_column(String(200), unique=True)
+    locked_until: Mapped[datetime | None] = mapped_column(Utc)
+    last_error: Mapped[str | None] = mapped_column(Text)
+    down_since: Mapped[datetime | None] = mapped_column(Utc)  # first ServiceDown of the current outage
+
+
+class Suppression(_Row, Base):
+    __tablename__ = "suppressions"
+    value: Mapped[str] = mapped_column(String(320), unique=True)
+    scope: Mapped[str] = mapped_column(String(8))  # "email" | "domain"
+    reason: Mapped[str | None] = mapped_column(Text)
+
+
+class AgentRun(_Row, Base):
+    __tablename__ = "agent_runs"
+    agent: Mapped[str] = mapped_column(String(64))
+    model: Mapped[str] = mapped_column(String(64))
+    input: Mapped[Any] = mapped_column(Json)
+    output: Mapped[Any] = mapped_column(Json)
+    cost_usd: Mapped[float] = mapped_column(Float, default=0)
+    contact_id: Mapped[int | None] = mapped_column(ForeignKey("contacts.id"), index=True)
+
+
+class ExternalRef(_Row, Base):
+    __tablename__ = "external_refs"
+    key: Mapped[str] = mapped_column(String(200), unique=True)
+    external_id: Mapped[str] = mapped_column(String(200))
+
+
+class Flag(Base):
+    __tablename__ = "flags"
+    name: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(Text)

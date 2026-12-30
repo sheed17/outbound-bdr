@@ -1,0 +1,46 @@
+"""The CRM. HubSpot arrives in Task 8; the fake keeps records in memory."""
+
+import itertools
+from typing import Protocol
+
+
+class Crm(Protocol):
+    def upsert_contact(self, contact, company) -> str: ...
+    def log_email(self, contact, message) -> None: ...
+    def create_call_task(self, contact, brief: str, due_at, key: str | None = None) -> str: ...
+    def find_call_task(self, key: str) -> str | None: ...  # so a retry after a timeout never makes a second
+    def create_deal_and_meeting(self, contact, company, starts_at, notes: str) -> str: ...
+
+
+class FakeCrm:
+    def __init__(self):
+        self.contacts: dict[str, str] = {}
+        self.emails: list[int] = []
+        self.tasks: dict[str, dict] = {}
+        self.deals: list[dict] = []
+        self.timeout_after_create = False  # the task is made, then the call times out
+        self._ids = itertools.count(1)
+
+    def upsert_contact(self, contact, company) -> str:
+        return self.contacts.setdefault(contact.email.lower(), f"hs-contact-{next(self._ids)}")
+
+    def log_email(self, contact, message) -> None:
+        self.emails.append(message.id)
+
+    def create_call_task(self, contact, brief, due_at, key=None) -> str:
+        tid = f"hs-task-{next(self._ids)}"
+        self.tasks[tid] = {"email": contact.email, "brief": brief, "due_at": due_at, "key": key}
+        if self.timeout_after_create:
+            self.timeout_after_create = False
+            raise TimeoutError("crm timed out")
+        return tid
+
+    def find_call_task(self, key: str) -> str | None:
+        return next((tid for tid, t in self.tasks.items() if t["key"] == key), None)
+
+    def create_deal_and_meeting(self, contact, company, starts_at, notes) -> str:
+        did = f"hs-deal-{next(self._ids)}"
+        self.deals.append(
+            {"id": did, "email": contact.email, "company": company.name, "starts_at": starts_at}
+        )
+        return did

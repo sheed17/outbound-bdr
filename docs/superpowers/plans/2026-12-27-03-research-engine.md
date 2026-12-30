@@ -20,6 +20,8 @@
 - Qualified means 25 or more in-office in the Bay Area, or 40 or more hybrid. Unknown means "confirm on the call", never a guess.
 - Contact order: office or workplace manager, operations, facilities, executive assistant, people team.
 - Go wide first, deep when earned. A standard company starts with one person; if email 2 gets no reply within 2 business days, a second person in a different role is added. A top company starts with 2 or 3. Never more than 3 at once, never two in the same role, at most one from the people team.
+- **Size cap for cold outreach.** Cold outreach starts only at companies with at most `company.max_bay_area_employees` Bay Area employees (250 in the profile). Exactly 250 is allowed. Over the cap is `too_large_for_outbound`: research stops after the size check, so no contact search, no email lookup and no cold email. A company named in `company.too_obvious` is `too_large_for_outbound` without any lookup. Both values live in `companies/<slug>.yaml`, never in code.
+- **The cap never applies to people who come to us.** Replies, inbound forms, website visitors, referrals and leads a rep adds by hand go to a person at any size. If someone at a company over the cap publicly asks for a vendor, flag it for a person and send no email.
 - Top means 60 or more in the office in the Bay Area, or a confirmed move-in within 90 days, or two or more recent signals. Everyone else is standard.
 - No verified address, no email. Only the result `ok` may be emailed.
 - A job post for an office manager only raises the score. It never starts outreach alone and is never mentioned: the person reading may be the one being replaced.
@@ -34,6 +36,8 @@
 3. The contact left the company last month: a stale profile is not used. (Task 4)
 4. A catch-all or unknown address becomes a call task, not an email. (Task 4)
 5. A loop or retry burns money: the daily cap stops it. (Task 1)
+6. A 3,000-person company with 90 in the Bay Area is under the size cap: the cap counts Bay Area people, not worldwide. A company with 251 in the Bay Area gets no contact search and no cold email. (Task 3)
+7. An interested reply from a 400-person company reaches a person like any other reply. The size cap never touches people who come to us. (Task 5)
 
 ## API reference
 
@@ -106,7 +110,7 @@ Posts are collected three ways:
 
 | Trigger (`kind`) | How it is found | Starts outreach? |
 | --- | --- | --- |
-| `asking_for_vendor` | Posts asking for office coffee, snack or workplace vendor recommendations | Yes, hot |
+| `asking_for_vendor` | Posts asking for office coffee, snack or workplace vendor recommendations | Yes, hot. Over the size cap: flag for a person, no email |
 | `lease_or_build_post` | Brokers, architects, builders and furniture firms naming the company they worked for | Yes, the named company, after a second source |
 | `return_to_office` | News or posts saying a company is requiring or adding office days | Yes, if public |
 | `hiring_surge` | 10 or more open Bay Area roles marked on-site or hybrid, from job boards and job search | Yes |
@@ -125,14 +129,14 @@ Emails refer to the news, never to having watched someone's profile or posts, ex
 
 ### Task 3: Company match and qualification
 
-**Files:** Create `src/bdr/research/{company,jobs_boards,funding,qualify}.py`. Test: `tests/research/test_company.py`, `tests/research/test_qualify.py`
+**Files:** Create `src/bdr/research/{company,jobs_boards,funding,qualify}.py`. Modify `src/bdr/company.py` and `companies/*.yaml` to add `max_bay_area_employees: 250` and `too_obvious: [...]`, a list of company names a person keeps. Test: `tests/research/test_company.py`, `tests/research/test_qualify.py`
 
 **Interfaces — Produces:**
 ```python
 class CompanyFacts(BaseModel):
     name: str; website: str | None; linkedin_url: str | None
     total_employees: int | None; bay_area_employees: int | None
-    bay_area_capped: bool = False            # true when we stopped at 60
+    bay_area_capped: bool = False            # true when we stopped counting at max_bay_area_employees + 1
     work_style: Literal["in_office","hybrid","remote","unknown"]
     days_in_office: int | None
     headcount_basis: Literal["company_stated","linkedin_count"] | None
@@ -140,11 +144,22 @@ class CompanyFacts(BaseModel):
     recent_layoff_on: date | None = None
     funding: str | None; sources: list[str]
 class Qualification(BaseModel):
-    decision: Literal["qualified","verify_on_call","potential_dq"]; reason: str
+    decision: Literal["qualified","verify_on_call","potential_dq","too_large_for_outbound"]; reason: str
 ```
-`match_company(name, address, website) -> CompanyMatch`; `gather_facts(match) -> CompanyFacts`; `qualify(facts) -> Qualification` and `tier(facts, triggers, today) -> "top" | "standard"`, both pure functions.
+`match_company(name, address, website) -> CompanyMatch`; `gather_facts(match) -> CompanyFacts`; `size_check(facts, company) -> Literal["under_cap","too_large_for_outbound","unknown"]`; `qualify(facts, company) -> Qualification` and `tier(facts, triggers, today) -> "top" | "standard"`, both pure functions.
 
-Order, stopping when ruled out: website and Tavily, then job boards for work style, then LinkedIn company, then Bay Area headcount. Under 25 people worldwide stops before the headcount call.
+Order, stopping when ruled out. **Size comes early, before paid lookups:**
+
+1. The name is in `too_obvious`: `too_large_for_outbound`, with no lookup at all.
+2. Website and Tavily.
+3. LinkedIn company, for total size.
+4. Bay Area headcount, counted only as far as needed:
+   - Under 25 people worldwide: stop before the headcount call.
+   - Total size at most the cap: the Bay Area count cannot pass the cap, so only check the minimum.
+   - Total size over the cap, or unknown: read `totalElements` from the profile search with company and Bay Area filters. If that count isn't reliable, count with company employees up to the cap plus one (251). Reaching 251 means `too_large_for_outbound`.
+5. Job boards for work style, but only for companies under the cap.
+
+Unknown size is still `verify_on_call`: a call task, never a cold email.
 
 - [ ] **Step 1: Write failing tests**
 
@@ -155,8 +170,18 @@ Order, stopping when ruled out: website and Tavily, then job boards for work sty
     (40, "hybrid", "qualified"),    (39, "hybrid", "potential_dq"),
     (60, "remote", "potential_dq"), (None, "in_office", "verify_on_call"),
     (45, "unknown", "verify_on_call"), (12, "unknown", "potential_dq"),
+    (250, "in_office", "qualified"),                  # exactly the cap is allowed
+    (251, "in_office", "too_large_for_outbound"),
 ])
 def test_cutoffs(bay, style, expected): ...
+
+def test_large_company_with_small_bay_area_office_is_under_the_cap(): ...  # total 3000, bay 90 -> qualified, counted by profile search
+def test_too_large_stops_research(): ...           # 251 -> no contact search, no email lookup, no draft
+def test_too_obvious_name_spends_nothing(): ...    # name in too_obvious -> too_large_for_outbound, zero Apify calls
+def test_small_total_skips_the_bay_area_count_for_the_cap(): ...  # total 200 -> only the minimum is checked
+def test_unreliable_total_counts_to_cap_plus_one(): ...  # maxItems 251; 251 found -> too_large_for_outbound
+def test_cap_comes_from_the_profile(): ...         # max_bay_area_employees 100 -> 101 is too_large_for_outbound
+def test_unknown_size_is_verify_on_call(): ...     # every count fails -> verify_on_call, never a cold email
 
 def test_global_size_does_not_qualify_a_small_local_office(): ...  # total 5000, bay 8 -> potential_dq
 def test_same_name_different_website_needs_a_human(): ...
@@ -168,9 +193,9 @@ def test_zero_results_is_unknown_not_zero(): ...
 def test_recent_layoff_holds_outreach(): ...  # within 90 days -> hold and tell a human
 ```
 
-- [ ] **Step 2: Implement.** For headcount, first try profile search with company and location filters and read `totalElements`, which costs one page. If it does not match by hand, use company employees with `maxItems` 60.
+- [ ] **Step 2: Implement.** For headcount, first try profile search with company and location filters and read `totalElements`, which costs one page. If it does not match by hand, use company employees with `maxItems` set to the cap plus one (251). When total size is at most the cap, count only far enough to check the minimum.
 - [ ] **Step 3: Run,** expect pass.
-- [ ] **Step 4: Calibrate.** Check 10 companies by hand on LinkedIn. Expected: at least 9 land on the right side of the cutoffs. Record both methods' results and costs.
+- [ ] **Step 4: Calibrate.** Check 10 companies by hand on LinkedIn, including at least 2 with between 200 and 300 people in the Bay Area. Expected: at least 9 land on the right side of the cutoffs and the cap. Record both methods' results and costs.
 - [ ] **Step 5: Commit** `feat: company matching and qualification`
 
 ### Task 4: The right person and a verified email
@@ -189,7 +214,7 @@ def test_recent_layoff_holds_outreach(): ...  # within 90 days -> hold and tell 
 
 **Interfaces — Produces:** `research(candidate_id) -> LeadResult`; `import_lead(result) -> contact_id`. Consumes `Workflow.start`.
 
-- [ ] **Step 1: Write failing tests:** a qualified company produces one contact, one trigger and one draft; `verify_on_call` produces a call task that says what to confirm; `potential_dq` appears in the digest with its reason and goes no further; an expired trigger produces nothing; in proof mode a researched person's card has no Approve button, and approving through the API is still refused; a company already in progress is not started twice; a standard company gets one contact, and a second only after email 2 goes unanswered; a top company starts 2 or 3 within 2 business days of each other, each with an angle that fits their role; an addition never happens after a reply; when every contact has ended, the company rests 90 days unless a new trigger arrives; a booking stops the others; one person's unsubscribe stops only that person unless they speak for the company; one failing source leaves the fact unknown and the rest continues; the new blockers `email_not_verified`, `trigger_expired` and `recent_layoff` stop a send in live mode; a permit-only trigger uses the neutral opener; a permit cost or floor in the body is flagged `creepy_detail`; an engaged reply or company-wide refusal holds the other contacts.
+- [ ] **Step 1: Write failing tests:** a qualified company produces one contact, one trigger and one draft; `verify_on_call` produces a call task that says what to confirm; `potential_dq` appears in the digest with its reason and goes no further; an expired trigger produces nothing; in proof mode a researched person's card has no Approve button, and approving through the API is still refused; a company already in progress is not started twice; a standard company gets one contact, and a second only after email 2 goes unanswered; a top company starts 2 or 3 within 2 business days of each other, each with an angle that fits their role; an addition never happens after a reply; when every contact has ended, the company rests 90 days unless a new trigger arrives; a booking stops the others; one person's unsubscribe stops only that person unless they speak for the company; one failing source leaves the fact unknown and the rest continues; the new blockers `email_not_verified`, `trigger_expired`, `recent_layoff` and `too_large_for_outbound` stop a cold send in live mode; `too_large_for_outbound` appears in the digest with its count and source and gets no contact research; an interested reply from a 400-person company gets the normal reply card, draft and call task; a referral, inbound form, website visitor or hand-added lead at a company over the cap goes to a person, never to a cold sequence; a public vendor request from a company over the cap is flagged for a person and sends no email; a permit-only trigger uses the neutral opener; a permit cost or floor in the body is flagged `creepy_detail`; an engaged reply or company-wide refusal holds the other contacts.
 - [ ] **Step 2: Implement.** The Slack card shows trigger, headcount, work style, person, email status, draft, sources and what the lead cost.
 - [ ] **Step 3: Run,** expect pass. **Step 4: Commit** `feat: trigger to draft pipeline`
 
@@ -212,11 +237,11 @@ This is what makes it a BDR and not a set of parts. It runs by itself every work
 
 **Interfaces — Produces:**
 - `run_outbound_day(today) -> OutboundDay`
-- `clears_bar(lead, today) -> BarResult(passed, missing: list[str], score)`: a pure function. **Quality sets the number, not a quota.** Every company that passes is started, whether that is 6 or 31. All must be true: `decision` is "qualified"; the right person is found with a verified email; not blocked, owned, resting or in progress; and a reason, meaning a live trigger with score 3 or more, a due comeback, or a strong fit (40 or more in the office, and an office, workplace or facilities manager as the contact)
+- `clears_bar(lead, today) -> BarResult(passed, missing: list[str], score)`: a pure function. **Quality sets the number, not a quota.** Every company that passes is started, whether that is 6 or 31. All must be true: `decision` is "qualified", which also means at or under the size cap; the right person is found with a verified email; not blocked, owned, resting or in progress; and a reason, meaning a live trigger with score 3 or more, a due comeback, or a strong fit (40 or more in the office, and an office, workplace or facilities manager as the contact)
 - `room_for_new(today) -> int`: a safety ceiling, never a target. The smaller of `MAX_NEW_COMPANIES_PER_DAY` and what inboxes can carry over the next 9 workdays, counting the follow-ups each new company will need. The setting starts at 12 while inboxes ramp up. A person raises it to 25 after 10 clean workdays, and higher only with more inboxes
 - Everything promising gets researched. Qualified companies that do not fit today go to a ready pool, ranked with tomorrow's; none are thrown away. The recap says how many are waiting, which is the signal to add inboxes or callers
 - `choose_new(candidates, room, today) -> list[Choice(candidate, reason)]`, best first: promised dates, then hot and new triggers, then good fits with no trigger
-- `import_list(rows, source, by) -> ImportResult(ready, too_small, owned, blocked, unmatched)`
+- `import_list(rows, source, by) -> ImportResult(ready, too_small, too_large, owned, blocked, unmatched)`. An imported list is cold outreach, so the size cap applies. A lead a rep adds by hand is not, and goes to a person
 
 | Pacific time | Step |
 | --- | --- |
@@ -282,8 +307,8 @@ Every source, including those from plan 2 and Task 2, is one entry in `sources.y
 | Layoffs | California WARN list and news | hold |
 | Office reviews mentioning coffee, snacks or perks | Glassdoor through Apify; never mentioned to a prospect | score |
 | Neighbors of customers and tastings | Google Maps through Apify | start, once a person confirms |
-| Website visitors | Brewbird's RB2B, Bay Area only; top of the call list; never mention the visit | start, `brewbird` stage |
-| Inbound forms | Brewbird's HubSpot; a person within 1 working hour | start, `brewbird` stage |
+| Website visitors | Brewbird's RB2B, Bay Area only; top of the call list; never mention the visit; any size, no size cap | start, `brewbird` stage |
+| Inbound forms | Brewbird's HubSpot; a person within 1 working hour; any size, no size cap | start, `brewbird` stage |
 | Old lost deals and unowned accounts | Brewbird's HubSpot | start, `brewbird` stage |
 
 - [ ] **Step 1: Write failing tests:** a disabled source never runs or spends; a `score` source alone never starts outreach; a `hold` source stops outreach; one failing source does not stop the others; two sources reporting one event make one trigger with both listed; a `brewbird` source cannot run in proof mode; a source over its weekly budget stops and says so.
