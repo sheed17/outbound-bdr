@@ -44,6 +44,9 @@ class Company(_Row, Base):
     hubspot_id: Mapped[str | None] = mapped_column(String(64))
     tier: Mapped[str] = mapped_column(String(16), default="standard")  # "top" | "standard"
     do_not_contact: Mapped[bool] = mapped_column(Boolean, default=False)
+    rest_until: Mapped[date | None] = mapped_column(
+        Date
+    )  # after a firm no, nobody here is emailed until then
 
 
 class Trigger(_Row, Base):
@@ -77,6 +80,8 @@ class Contact(_Row, Base):
     sequence_no: Mapped[int] = mapped_column(Integer, default=1)
     resume_at: Mapped[datetime | None] = mapped_column(Utc)
     hubspot_id: Mapped[str | None] = mapped_column(String(64))
+    open_decision: Mapped[str | None] = mapped_column(String(32))  # a card is waiting on a person
+    soft_nos: Mapped[int] = mapped_column(Integer, default=0)
 
 
 MESSAGE_STATUSES = ("draft", "approved", "sending", "queued", "sent", "cancelled", "received", "needs_human")
@@ -105,6 +110,8 @@ class Message(_Row, Base):
     category: Mapped[str | None] = mapped_column(String(32))
     answers_message_id: Mapped[int | None] = mapped_column(ForeignKey("messages.id"))
     expires_at: Mapped[datetime | None] = mapped_column(Utc)
+    sent_at: Mapped[datetime | None] = mapped_column(Utc)
+    read: Mapped[dict[str, Any] | None] = mapped_column(Json)  # the reply reader's result, for inbound mail
 
 
 class CallTask(_Row, Base):
@@ -113,7 +120,7 @@ class CallTask(_Row, Base):
     reason: Mapped[str] = mapped_column(String(32))
     brief: Mapped[str] = mapped_column(Text, default="")
     due_at: Mapped[datetime] = mapped_column(Utc)
-    status: Mapped[str] = mapped_column(String(16), default="open")
+    status: Mapped[str] = mapped_column(String(16), default="open")  # open | done
     outcome: Mapped[str | None] = mapped_column(String(32))
     external_id: Mapped[str | None] = mapped_column(String(64))
 
@@ -133,7 +140,9 @@ class Job(_Row, Base):
     kind: Mapped[str] = mapped_column(String(64))
     payload: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)
     run_at: Mapped[datetime] = mapped_column(Utc, default=utcnow)
-    status: Mapped[str] = mapped_column(String(16), default="pending")  # pending | running | done | failed
+    status: Mapped[str] = mapped_column(
+        String(16), default="pending"
+    )  # pending|running|done|failed|cancelled
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     dedupe_key: Mapped[str | None] = mapped_column(String(200), unique=True)
     locked_until: Mapped[datetime | None] = mapped_column(Utc)
