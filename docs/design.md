@@ -264,7 +264,7 @@ Every outside service sits behind a small interface, so any one of them can be s
 | State and jobs | Postgres | Contacts, timers, approvals, audit log and suppression in one place |
 | Agents | Direct model calls with structured output | LangGraph comes in when research needs multi-step loops |
 | Models | Claude Opus 5.6 for writing, Claude Haiku 5.5 for reading replies | Model names live in config |
-| Sending | Smartlead Pro | Email 1 is a one-step campaign; follow-ups go into the same thread by API |
+| Sending | Gmail API from two Google Workspace inboxes for the proof; Brewbird's own sender later | Behind one `Mailer` interface; follow-ups go into the same thread; replies and bounces are polled |
 | CRM | HubSpot developer test account, then the real one | Free test account needs no approval |
 | Approvals and alerts | Slack | Own workspace for the proof |
 | Hosting | Railway, with Postgres | Any host that runs a web service, a worker and Postgres works |
@@ -309,8 +309,7 @@ The first build runs on about $80 a month plus $39 for domains, because it needs
 
 | Item | Monthly | Basis |
 | --- | --- | --- |
-| Smartlead Pro | $94 | After a free 14-day trial; [prices read 13 Nov 2026](https://growigami.com/compare/instantly-vs-smartlead) |
-| Inboxes, 6 | $27 | [$4.50 each](https://www.smartlead.ai/pricing.md) through Smartlead |
+| Google Workspace, 2 inboxes | about $14 to $17 | After a free 14-day trial; Business Starter per user. Brewbird's sending is its own |
 | LinkedIn data through Apify | $30 to $60 | Estimate for daily searches plus about 100 researched companies; a paid Apify plan is likely needed |
 | Tavily | $0 to $30 | Free tier, then $30 |
 | Email verification | about $1 | Up to 1,000 addresses |

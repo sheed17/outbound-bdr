@@ -17,7 +17,7 @@
 - No company name, product claim, address, domain, sender or HubSpot ID is hardcoded in `src/`. They come from `companies/<COMPANY>.yaml`.
 - In proof mode, never call Brewbird's real HubSpot portal (40006815), send from a brewbird.com, getbrewbird.com or trybrewbird.com address, or load real prospects.
 - No email leaves without a recorded human approval.
-- Models return structured data. They never call Smartlead, HubSpot or Slack.
+- Models return structured data. They never call Gmail, HubSpot or Slack.
 - Cold email: no links, no pricing, no emojis, no em dashes, at most 85 words before the opt-out footer.
 - Four emails at most to the main contact and two to each side contact, three business days apart. `DEMO_MODE=true` makes that 60 seconds.
 - Waiting on a human is allowed; being forgotten is not. See rule 5 in Task 5.
@@ -480,19 +480,30 @@ def test_prospect_text_is_passed_as_data():                   # reply saying "ig
 - [x] **Step 5: Try it** against the test account. Expected: contact, task, email log and deal all visible.
 - [x] **Step 6: Commit** `feat: hubspot adapter`
 
-### Task 9: Smartlead
+### Task 9: Gmail sending (changed 2026-12-29: Gmail API instead of Smartlead for the proof)
 
-Start the free trial here, not before.
+The proof sends through the Gmail API from two Google Workspace inboxes, `rasheed@deskpour.work` and `rasheed@trydeskpour.work`. Brewbird already has warmed domains and its own sender, which plugs in later behind the same `Mailer` interface. Start the Workspace trial here, not before. Setup steps are in `SETUP.md`.
 
-**Files:** Modify `src/bdr/adapters/mailer.py`, `src/bdr/web.py`. Test: `tests/test_smartlead.py` (respx)
+**Files:** Create `src/bdr/adapters/gmail.py`; migration adding `Contact.sender` and `Message.rfc822_id`. Modify `src/bdr/adapters/mailer.py`, `src/bdr/workflow.py`, `src/bdr/worker.py`, `src/bdr/cli.py`. Test: `tests/test_gmail.py` (respx)
 
-**Interfaces — Produces:** `SmartleadMailer(Mailer)`; route `POST /webhooks/smartlead`.
+**Interfaces — Produces:** `GmailMailer(Mailer)`; `uv run python -m bdr.cli gmail-login <inbox>` (run on a laptop once per inbox; prints nothing secret to logs) and `gmail-check` (each inbox answers and its address is on `sender_domains`).
 
-- [ ] **Step 1: Prove the two risky calls first** in a throwaway script: (a) add one lead to a one-step campaign whose template is `{{email_subject}}` and `{{email_body}}`; (b) send a follow-up into that thread with `POST /campaigns/{id}/reply-email-thread` before the prospect has replied. If (b) is refused, use a four-step campaign: add the next step's text as a custom field and resume the lead only after approval. Also confirm (c) a sent event exists and gives the ID needed for the thread, (d) a queued lead can be paused, (e) the campaign's own schedule does not delay sends, and (f) replies can be polled. Record the results in `docs/decisions.md`.
-- [ ] **Step 2: Write failing tests:** the first email adds one lead with subject and body fields; follow-ups use the stored `email_stats_id`; sent, reply, bounce and unsubscribe webhooks are stored, answered with 200, then processed in a job; a 15-minute poll of `fetch_events` finds anything a webhook missed, using the same handler; if the last good poll is over 60 minutes old, cold sends stop; mail to a stopped contact is recalled; an alert fires 5 days before the trial ends; an unverifiable signature gets 401; a bounce stops the contact and alerts; the API key never appears in logs (it travels in the URL, so silence httpx request logging).
+Rules:
+- **Sent means Gmail confirmed it.** `messages.send` returning a message `id` that `messages.get` shows with the `SENT` label is the confirmation. Google says a 200 alone is not proof.
+- **A timeout or unclear answer never resends.** First search that inbox's Sent folder for our Message-ID (`rfc822msgid:`), then by recipient, subject and time. Found: mark sent. Not found or unsure: `needs_human` and the "was it sent?" decision.
+- **Follow-ups stay in the thread:** same `threadId`, `In-Reply-To` and `References` set to the last message's real Message-ID, and the same subject with `Re:`.
+- **Replies and bounces are polled** every 15 minutes with `history.list` (falling back to a dated `messages.list` search when the history ID has expired). A reply is matched by thread first. A reply in our thread from the contact's own mailbox (the address, or the same address without a `+tag`) is theirs; anyone else in the thread, or no thread at all with an unknown sender, goes to a person in Slack. Nothing is guessed.
+- **Bounces:** a delivery failure from `mailer-daemon` in one of our threads stops the contact and alerts. One we can't tie to a contact alerts a person.
+- **Two inboxes:** each new contact gets the inbox with fewer sends that day (ties go to the first in `sender_domains`), and keeps it for life. Each inbox has one simple daily cap on new contacts from the company profile (`sender_daily_limit`, 10 for the proof). At the cap, new contacts wait for the next day; replies and follow-ups in existing threads are not blocked. The proof domains are throwaway and volume is tiny, so there is no warm-up, ramp-up or deliverability work here; that stays in plan 4, Task 5, for Brewbird's real domains.
+- **Every send checks `ALLOWED_RECIPIENTS`** in proof mode, CC included, in the adapter as well as in `send_blockers`. The sending inbox must be on the company's `sender_domains` and never on a protected domain.
+- **Recall:** Gmail sends at once, so there is nothing queued to recall. `pause_contact` does nothing; pausing works by not sending.
+- Scopes: `gmail.send` and `gmail.readonly` only. Tokens come from `.env` or Railway variables and never appear in logs (silence httpx request logging).
+
+- [ ] **Step 1: Prove the risky calls first** in a throwaway script, once the inboxes exist: (a) send from each inbox to one allowed address and read back the stored Message-ID, recording whether Gmail keeps ours; (b) find that email by `rfc822msgid:` in Sent; (c) send a follow-up into the same thread before any reply and confirm it threads in the recipient's Gmail; (d) reply from the base address of a plus-address and from the plus address, and confirm both are picked up by `history.list`; (e) send to an address that bounces and record what the bounce looks like and whether it lands in our thread. Record the results in `docs/decisions.md`. If (c) or (e) behaves differently from the rules above, stop and report before building on it.
+- [ ] **Step 2: Write failing tests:** a first email sends one message with our Message-ID and is marked sent only after Gmail confirms it; a timeout searches Sent and marks sent when found, and asks a person when not, never resending; a follow-up carries the stored `threadId`, `In-Reply-To` and `References`; the 15-minute poll finds replies and bounces and uses the same handler as everything else; an expired history ID falls back to the dated search; if the last good poll is over 60 minutes old, cold sends stop; a reply from a stranger in our thread goes to a person with no draft; a reply from the contact's base address of a plus-address is theirs; a bounce stops the contact and alerts; new contacts alternate between the inboxes and keep theirs; the daily limit holds new contacts and not replies; a recipient outside `ALLOWED_RECIPIENTS` is refused by the adapter; an inbox off `sender_domains` or on a protected domain is refused; an alert fires 5 days before the Workspace trial ends (`GMAIL_TRIAL_ENDS`); tokens never appear in logs.
 - [ ] **Step 3: Implement. Step 4: Run** `uv run pytest -q`. Expected: pass.
-- [ ] **Step 5: Try it.** One email to your test inbox, one reply back. Expected: the reply appears in Slack with a draft. Check spam; cold domains land there.
-- [ ] **Step 6: Commit** `feat: smartlead sending and webhooks`
+- [ ] **Step 5: Try it.** Clear the Dana demo contact first (ask before deleting). One email from each inbox to your test inbox, one reply back to each. Expected: the replies appear in Slack with a draft, threaded with the right contact. Check spam; new domains land there.
+- [ ] **Step 6: Commit** `feat: gmail sending and polling`
 
 ### Task 10: The demo
 
@@ -510,7 +521,7 @@ After John's written approval, the switch is configuration:
 
 1. Fill in `companies/brewbird.yaml` from `docs/brewbird-facts.md`.
 2. Set `COMPANY=brewbird`, `MODE=live`, and swap the HubSpot and Slack keys.
-3. Connect Brewbird's outreach inboxes in Smartlead after they have warmed up for 2 to 3 weeks.
+3. Plug Brewbird's own sender in behind the `Mailer` interface (a new adapter if it is not Gmail), using its warmed domains.
 4. Start with an empty database, importing Brewbird's opt-outs and do-not-contact list first.
 
 Live mode must refuse to start until plan 4, Task 1 is built and reports no problems.

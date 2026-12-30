@@ -39,7 +39,7 @@ How this system can break and what it must do instead. From a stress test of all
 
 | # | What happens | What the system must do | Where |
 | --- | --- | --- | --- |
-| 19 | Smartlead accepts an email but sends it hours later | Count it as sent only when it leaves; allow recall | P1 T5, T9 |
+| 19 | The sender accepts an email but we can't tell it left | Count it as sent only when Gmail confirms it; on a timeout search Sent, never resend; unsure goes to a person | P1 T5, T9 |
 | 20 | You approve a follow-up while their reply is unread | Block it | P1 T5 |
 | 21 | The model is down when a "stop" arrives | Block sending first, read later | P1 T5, P4 T8 |
 | 22 | A reply notification never arrives | A 15-minute check finds it | P1 T9 |
@@ -60,6 +60,11 @@ How this system can break and what it must do instead. From a stress test of all
 | 91 | A HubSpot token from the wrong account reaches the proof | Refuse to start unless it is a developer test account, matches HUBSPOT_PORTAL_ID and is not protected | P1 T8 |
 | 92 | HubSpot times out after creating a task, deal or meeting | The retry finds it by `bdr_ref` and makes no second one | P1 T8 |
 | 93 | Live mode with no legal footer set | Refuse to send (`footer_required`); proof mode sends with an empty footer | Email format |
+| 94 | A prospect replies from another address, such as `dana@` for `dana+x@` | In our thread, the same mailbox without the `+tag` is theirs; anyone else goes to a person | P1 T9 |
+| 95 | Gmail's history ID expires between polls | Fall back to a dated search of the inbox, then reset | P1 T9 |
+| 96 | A bounce we can't tie to a contact | Alert a person; never guess | P1 T9 |
+| 97 | An inbox hits its daily limit | New contacts wait for the next day; replies and follow-ups in existing threads still go | P1 T9 |
+| 98 | A Gmail refresh token stops working (password change, revoked, 6 months unused) | That inbox stops sending and polling and alerts; the other inbox carries on | P1 T9 |
 | 90 | The worker is down when someone types `/bdr pause` | The web sets the pause flag itself, so sending stops at once | P1 T7 |
 
 ## Calls and meetings
@@ -129,4 +134,4 @@ How this system can break and what it must do instead. From a stress test of all
 
 - Direct phone numbers wait for Apollo at the Brewbird stage. Until then callers mostly get the office main line.
 - Whether privacy laws such as CCPA apply is a question for Brewbird's lawyer. The erase command exists either way.
-- Smartlead's sent event, recall and scheduling are unproven until plan 1, task 9.
+- Gmail's Message-ID handling, threading before a reply and bounce format are unproven until plan 1, task 9, step 1.
