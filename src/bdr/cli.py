@@ -1,13 +1,16 @@
 """Commands. `hubspot-setup` prepares the HubSpot test account.
 `gmail-login <inbox>` signs one sending inbox in (on a laptop); `gmail-check` checks every listed inbox.
 `demo --email <inbox>` creates Dana at Northlake with a new-office trigger and starts her.
-The worker then drafts email 1 with the real writer and posts the approval card."""
+The worker then drafts email 1 with the real writer and posts the approval card.
+`demo-reset` lists (and with --yes deletes) the test contacts and everything about them; suppressions stay.
+`demo-preflight --email <inbox>` checks the services, the test inboxes and the trial before a run."""
 
 import argparse
 import sys
+from collections.abc import Callable, Iterable
 from datetime import date, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, exists, func, or_, select
 
 from bdr.adapters.chat import FakeChat
 from bdr.adapters.crm import FakeCrm
@@ -16,7 +19,18 @@ from bdr.agents.reply_reader import FakeReader
 from bdr.agents.writer import FakeWriter
 from bdr.config import Settings, get_settings
 from bdr.db import get_session_factory
-from bdr.models import Company, Contact, Trigger
+from bdr.models import (
+    AgentRun,
+    Approval,
+    CallTask,
+    Company,
+    Contact,
+    ExternalRef,
+    Job,
+    Message,
+    Suppression,
+    Trigger,
+)
 from bdr.workflow import Workflow
 
 
@@ -61,6 +75,166 @@ def demo(
     return f"Started Dana at Northlake ({email}). The worker will post the draft to Slack shortly."
 
 
+def demo_reset(
+    settings: Settings | None = None,
+    session_factory=None,
+    emails: Iterable[str] | None = None,
+    yes: bool = False,
+) -> str:
+    """Test contacts are the ones at ALLOWED_RECIPIENTS addresses (or just `emails`). Deletes them with their
+    company (when nobody else works there), triggers, emails, approvals, call tasks, model runs, jobs and
+    HubSpot links. Suppressions always stay: an unsubscribe is permanent. HubSpot itself is not touched."""
+    settings = settings or get_settings()
+    if settings.mode != "proof":
+        raise SystemExit("demo-reset runs only in proof mode.")
+    factory = session_factory or get_session_factory()
+    wanted = {e.strip().lower() for e in emails} if emails else settings.allowed_recipient_set
+    if not wanted <= settings.allowed_recipient_set:
+        raise SystemExit("demo-reset only clears addresses in ALLOWED_RECIPIENTS.")
+    with factory.begin() as s:
+        contacts = s.scalars(select(Contact).where(func.lower(Contact.email).in_(wanted))).all()
+        cids = [c.id for c in contacts]
+        mids = s.scalars(select(Message.id).where(Message.contact_id.in_(cids))).all()
+        if s.scalar(select(exists().where(Message.id.in_(mids), Message.status == "sending"))):
+            raise SystemExit("An email to a test contact is being sent right now. Try again in a minute.")
+        tids = s.scalars(select(CallTask.id).where(CallTask.contact_id.in_(cids))).all()
+        coids = {c.company_id for c in contacts}
+        shared = set(
+            s.scalars(select(Contact.company_id).where(Contact.company_id.in_(coids), ~Contact.id.in_(cids)))
+        )
+        coids -= shared
+        jobs = or_(
+            Job.payload["contact_id"].as_integer().in_(cids),
+            Job.payload["message_id"].as_integer().in_(mids),
+            Job.payload["task_id"].as_integer().in_(tids),
+        )
+        refs = or_(
+            *(ExternalRef.key.like(f"crm_deal:{c}:%") for c in cids),
+            ExternalRef.key.in_([f"call_task:{t}" for t in tids]),
+        )
+        plan = [
+            ("job", delete(Job).where(jobs)),
+            ("HubSpot link", delete(ExternalRef).where(refs)),
+            ("approval", delete(Approval).where(Approval.message_id.in_(mids))),
+            ("email", delete(Message).where(Message.id.in_(mids))),
+            ("call task", delete(CallTask).where(CallTask.id.in_(tids))),
+            ("model run", delete(AgentRun).where(AgentRun.contact_id.in_(cids))),
+            ("contact", delete(Contact).where(Contact.id.in_(cids))),
+            ("trigger", delete(Trigger).where(Trigger.company_id.in_(coids))),
+            ("company", delete(Company).where(Company.id.in_(coids))),
+        ]
+        counted = [
+            (name, s.scalar(select(func.count()).select_from(q.table).where(q.whereclause)))
+            for name, q in plan
+        ]
+        if yes:
+            for _, q in plan:
+                s.execute(q)
+        kept = s.scalar(select(func.count()).select_from(Suppression))
+    who = ", ".join(sorted(c.email for c in contacts)) or "nobody"
+    lines = [f"{'Deleted' if yes else 'Would delete'} (contacts: {who}):"]
+    plural = {"company": "companies"}
+    lines += [f"  {n} {name if n == 1 else plural.get(name, name + 's')}" for name, n in counted]
+    lines.append(f"Suppressions kept: {kept}. HubSpot records are not touched.")
+    if not yes:
+        lines.append("Nothing was deleted. Run again with --yes to delete.")
+    return "\n".join(lines)
+
+
+TRIAL_DAYS_NEEDED = 2
+
+
+def _service_checks(settings: Settings) -> dict[str, Callable[[], str]]:
+    """Each check signs in to one real service and changes nothing."""
+
+    def slack() -> str:
+        from slack_sdk import WebClient
+
+        token = settings.slack_bot_token.get_secret_value()
+        if not token:
+            raise RuntimeError("SLACK_BOT_TOKEN is not set")
+        return f"signed in as {WebClient(token=token).auth_test()['user']}"
+
+    def hubspot() -> str:
+        from bdr.adapters.hubspot import HubSpotCrm
+        from bdr.company import load_company
+
+        return f"portal {HubSpotCrm(settings, load_company(settings.company)).portal_id}"
+
+    def gmail() -> str:
+        from bdr.adapters.gmail import GmailMailer
+        from bdr.company import load_company
+
+        if not settings.gmail_refresh_tokens.get_secret_value():
+            raise RuntimeError("GMAIL_REFRESH_TOKENS is not set")
+        company = load_company(settings.company)
+        mailer = GmailMailer(settings, company)  # refuses a wrong account or a protected domain
+        if mailer.inbox_problems:
+            raise RuntimeError("signed out: " + ", ".join(sorted(mailer.inbox_problems)))
+        return f"{len(company.sending_inboxes)} inboxes signed in"
+
+    def claude() -> str:
+        import anthropic
+
+        key = settings.anthropic_api_key.get_secret_value()
+        if not key:
+            raise RuntimeError("ANTHROPIC_API_KEY is not set")
+        client = anthropic.Anthropic(api_key=key)
+        for model in {settings.writer_model, settings.reader_model}:
+            client.models.retrieve(model)  # free; fails on a bad key or an unknown model name
+        return f"{settings.writer_model} and {settings.reader_model} available"
+
+    return {"Slack": slack, "HubSpot": hubspot, "Gmail": gmail, "Claude": claude}
+
+
+def demo_preflight(
+    emails: Iterable[str],
+    settings: Settings | None = None,
+    session_factory=None,
+    checks: dict[str, Callable[[], str]] | None = None,
+    today: date | None = None,
+) -> tuple[bool, str]:
+    """Before a live run: every service answers, each test inbox can be used, and the trial has days left."""
+    settings = settings or get_settings()
+    factory = session_factory or get_session_factory()
+    lines: list[str] = []
+    for name, check in (checks or _service_checks(settings)).items():
+        try:
+            lines.append(f"ok  {name}: {check()}")
+        except Exception as e:  # noqa: BLE001 - any failure is reported, never raised
+            lines.append(f"FAIL  {name}: {e or type(e).__name__}")
+    with factory() as s:
+        for email in [e.strip().lower() for e in emails]:
+            domain = email.rpartition("@")[2]
+            suppressed = s.scalar(
+                select(
+                    exists().where(
+                        ((Suppression.scope == "email") & (func.lower(Suppression.value) == email))
+                        | ((Suppression.scope == "domain") & (func.lower(Suppression.value) == domain))
+                    )
+                )
+            )
+            if email not in settings.allowed_recipient_set:
+                lines.append(f"FAIL  {email} is not in ALLOWED_RECIPIENTS")
+            elif suppressed:
+                lines.append(f"FAIL  {email} is suppressed. Use another test address.")
+            elif s.scalar(select(exists().where(func.lower(Contact.email) == email))):
+                lines.append(f"FAIL  {email} is already a contact. Run demo-reset or use another address.")
+            else:
+                lines.append(f"ok  {email}")
+    ends, today = settings.gmail_trial_ends, today or date.today()
+    if ends is None:
+        lines.append("FAIL  GMAIL_TRIAL_ENDS is not set")
+    else:
+        left = (ends - today).days
+        plural = "day" if left == 1 else "days"
+        lines.append(
+            f"{'ok' if left >= TRIAL_DAYS_NEEDED else 'FAIL'}  {left} trial {plural} left (ends {ends})"
+        )
+    ok = not any(line.startswith("FAIL") for line in lines)
+    return ok, "\n".join(lines + ["Ready." if ok else "Not ready."])
+
+
 def hubspot_setup(settings: Settings | None = None) -> str:
     """Safe to run again: existing fields and the pipeline are kept. Paste the printed block into
     companies/<COMPANY>.yaml and commit it."""
@@ -89,6 +263,11 @@ def main(argv: list[str] | None = None) -> None:
     sub = parser.add_subparsers(dest="command", required=True)
     d = sub.add_parser("demo", help="start a test contact; the worker drafts email 1 and posts the card")
     d.add_argument("--email", required=True)
+    r = sub.add_parser("demo-reset", help="list, and with --yes delete, the test contacts; suppressions stay")
+    r.add_argument("--email", action="append", help="only this test address (repeatable)")
+    r.add_argument("--yes", action="store_true", help="really delete")
+    f = sub.add_parser("demo-preflight", help="check services, test inboxes and trial days before a live run")
+    f.add_argument("--email", action="append", required=True, help="a test address the run will use")
     sub.add_parser("hubspot-setup", help="create this project's HubSpot fields and pipeline; print the IDs")
     g = sub.add_parser(
         "gmail-login", help="sign one sending inbox in; saves its token to .env, never prints it"
@@ -98,6 +277,13 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     if args.command == "demo":
         print(demo(args.email))
+    elif args.command == "demo-reset":
+        print(demo_reset(emails=args.email, yes=args.yes))
+    elif args.command == "demo-preflight":
+        ok, report = demo_preflight(args.email)
+        print(report)
+        if not ok:
+            sys.exit(1)
     elif args.command == "hubspot-setup":
         print(hubspot_setup())
     elif args.command == "gmail-login":

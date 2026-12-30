@@ -105,3 +105,7 @@ Only opening, move and expansion can lead to outreach. A permit usually does not
 - [ ] **Step 4: Commit** `feat: radar ratings`
 
 **Done when:** over 5 working days and at least 30 rated items, people mark 70% or more as worth contacting. Below that, fix the filter using the reasons before adding another source.
+
+## Finishing this plan
+
+End with a live run on Railway, and list what was never tried live (decided 2026-12-30).
