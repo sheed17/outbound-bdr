@@ -64,9 +64,10 @@ class FakeSlack(WebClient):
 
 
 class SlackHarness(Harness):
-    def __init__(self, session_factory):
+    def __init__(self, session_factory, calendar=False):
         super().__init__(
             session_factory,
+            calendar=calendar,
             slack_bot_token="xoxb-test",
             slack_signing_secret=SECRET,
             slack_channel_id="C1",
@@ -621,3 +622,23 @@ def test_change_time_after_booking_does_not_move_it_or_make_a_second_one(sh):
     sh.run()
     assert len(sh.crm.deals) == 1 and sh.crm.deals[0]["starts_at"] == WHEN
     assert any(f"Already booked for Wed Feb 17, 10:00 AM PT by <@{APPROVER}>" in u for u in sh.updates())
+
+
+def test_a_free_time_shows_send_and_book_and_one_click_books_it(session_factory):
+    sh = SlackHarness(session_factory, calendar=True)
+    try:
+        cid, m, card = first_card(sh)
+        sh.click("approve", m.id, card=card)
+        sh.run()
+        sh.reply(cid, "Wednesday at 10 works", read("meeting", chosen_time=WHEN))
+        card = sh.card("Send and book")
+        text = json.dumps(card, ensure_ascii=False)
+        assert "Free on the calendar:* Wed Feb 17, 10:00 AM PT" in text
+        assert "Set the time" not in text and "Change time" in text
+        reply = [x for x in sh.messages(cid, direction="out", status="draft")][0]
+        sh.click("approve", reply.id, card=card)
+        sh.run()
+        assert len(sh.calendar.events) == 1 and len(sh.crm.deals) == 1
+        assert len(sh.sends_to("dana@test.com")) == 2
+    finally:
+        app.state.slack = None

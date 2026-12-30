@@ -27,6 +27,7 @@ class Crm(Protocol):
         self, contact, company, starts_at, notes: str, key: str | None = None, credit: Credit | None = None
     ) -> str: ...  # credit is set in the same call that creates the deal: #bell posts within seconds
     def complete_call_task(self, task_id: str) -> None: ...
+    def link_company(self, contact_hs_id: str, company) -> str: ...  # finds or makes it; primary link
 
 
 class FakeCrm:
@@ -78,3 +79,7 @@ class FakeCrm:
 
     def complete_call_task(self, task_id: str) -> None:
         self.completed.append(task_id)
+
+    def link_company(self, contact_hs_id: str, company) -> str:
+        self.companies = getattr(self, "companies", {})
+        return self.companies.setdefault(company.name, f"hs-company-{next(self._ids)}")

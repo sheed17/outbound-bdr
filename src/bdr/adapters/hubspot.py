@@ -13,6 +13,7 @@ from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from datetime import time as clock_time
 from pathlib import Path
+from urllib.parse import quote
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
@@ -33,6 +34,7 @@ RETRY_WAITS = (1, 2, 4, 8)  # seconds; 429s and 5xx only
 MEETING_LENGTH = timedelta(minutes=30)
 
 TO_CONTACT = {"tasks": 204, "emails": 198, "deals": 3, "meetings": 200}  # HUBSPOT_DEFINED types
+CONTACT_TO_PRIMARY_COMPANY, DEAL_TO_PRIMARY_COMPANY = 1, 5  # HubSpot's associations v4 guide
 REASON_WORDS = {
     "interested_reply": "Interested reply",
     "promised_date": "Date they gave us",
@@ -60,6 +62,10 @@ FIELDS = [
     ("deals", "bdr_ref", "BDR reference", "string", "text", None),
     ("tasks", "bdr_ref", "BDR reference", "string", "text", None),
     ("meetings", "bdr_ref", "BDR reference", "string", "text", None),
+    # Credit (locked 2026-12-30). The bdr choices come from `bdrs` in the company file.
+    ("deals", "bdr", "BDR", "enumeration", "select", "bdrs"),
+    ("deals", "alf_sourced", "ALF sourced", "bool", "booleancheckbox", ["true", "false"]),
+    ("deals", "alf_trigger", "ALF trigger", "string", "text", None),
 ]
 # Property groups, as a real test account names them (meetings has no "meetinginformation").
 GROUPS = {
@@ -185,8 +191,47 @@ class HubSpotCrm:
         }
         if self.ids.contact_lead_source:
             props["lead_source"] = self.ids.contact_lead_source
+        if self.ids.bdr_owner_id and not self._owner_of_contact(contact.email):
+            props["hubspot_owner_id"] = self.ids.bdr_owner_id  # never takes a contact from its owner
         body = {"inputs": [{"id": contact.email.lower(), "idProperty": "email", "properties": props}]}
         return self._call("POST", f"/crm/objects/{V}/contacts/batch/upsert", json=body)["results"][0]["id"]
+
+    def _owner_of_contact(self, email: str) -> str:
+        path = f"/crm/objects/{V}/contacts/{quote(email.lower(), safe='')}"
+        found = self._call(
+            "GET", path, params={"idProperty": "email", "properties": "hubspot_owner_id"}, missing_ok=True
+        )
+        return ((found or {}).get("properties") or {}).get("hubspot_owner_id") or ""
+
+    def link_company(self, contact_hs_id: str, company) -> str:
+        """Finds the company by domain, or makes it, then links the contact to it as its primary company."""
+        company_id = getattr(company, "hubspot_id", None)
+        if not company_id and company.domain:
+            flt = {"propertyName": "domain", "operator": "EQ", "value": company.domain.lower()}
+            body = {"filterGroups": [{"filters": [flt]}], "properties": ["domain"], "limit": 1}
+            found = self._call("POST", f"/crm/objects/{V}/companies/search", json=body).get("results") or []
+            company_id = found[0]["id"] if found else None
+        if not company_id:
+            props = {
+                "name": company.name,
+                "domain": (company.domain or "").lower(),
+                "city": company.city or "",
+            }
+            if self.ids.bdr_owner_id:
+                props["hubspot_owner_id"] = self.ids.bdr_owner_id
+            company_id = self._call("POST", f"/crm/objects/{V}/companies", json={"properties": props})["id"]
+        label = [{"associationCategory": "HUBSPOT_DEFINED", "associationTypeId": CONTACT_TO_PRIMARY_COMPANY}]
+        self._call(
+            "PUT",
+            f"/crm/objects/{V}/contacts/{contact_hs_id}/associations/companies/{company_id}",
+            json=label,
+        )
+        return company_id
+
+    def complete_call_task(self, task_id: str) -> None:
+        self._call(
+            "PATCH", f"/crm/objects/{V}/tasks/{task_id}", json={"properties": {"hs_task_status": "COMPLETED"}}
+        )
 
     def log_email(self, contact, message) -> None:
         when = message.sent_at or message.created_at
@@ -219,7 +264,7 @@ class HubSpotCrm:
     def find_call_task(self, key: str) -> str | None:
         return self._find("tasks", key)
 
-    def create_deal_and_meeting(self, contact, company, starts_at, notes, key=None) -> str:
+    def create_deal_and_meeting(self, contact, company, starts_at, notes, key=None, credit=None) -> str:
         hs_contact = self._contact_id(contact, company)
         booked = self.now().astimezone(PT).date()
         last = date(booked.year, booked.month, calendar.monthrange(booked.year, booked.month)[1])
@@ -240,7 +285,18 @@ class HubSpotCrm:
                 props["hubspot_owner_id"] = self.ids.ae_owner_id
             if key:
                 props["bdr_ref"] = key
-            deal_id = self._create("deals", props, hs_contact)
+            if credit is not None:  # in the create itself: the team post goes out seconds after
+                props["bdr"] = credit.bdr
+                props["alf_sourced"] = "true" if credit.alf_sourced else "false"
+                props["alf_trigger"] = credit.trigger[:500]
+            body = {"properties": props, "associations": _assoc("deals", hs_contact)}
+            if getattr(company, "hubspot_id", None):
+                kind = {
+                    "associationCategory": "HUBSPOT_DEFINED",
+                    "associationTypeId": DEAL_TO_PRIMARY_COMPANY,
+                }
+                body["associations"].append({"to": {"id": company.hubspot_id}, "types": [kind]})
+            deal_id = self._call("POST", f"/crm/objects/{V}/deals", json=body)["id"]
         meeting_key = f"{key}:meeting" if key else None
         if not (meeting_key and self._find("meetings", meeting_key)):
             props = {
@@ -277,9 +333,13 @@ def setup(crm: HubSpotCrm) -> str:
             "fieldType": field,
             "groupName": GROUPS[obj],
         }
+        if options == "bdrs":
+            options = [b.value for b in crm.company.bdrs]
         if options:
+            labels = {"true": "Yes", "false": "No"} if kind == "bool" else {}
             body["options"] = [
-                {"label": o, "value": o, "displayOrder": i, "hidden": False} for i, o in enumerate(options)
+                {"label": labels.get(o, o), "value": o, "displayOrder": i, "hidden": False}
+                for i, o in enumerate(options)
             ]
         crm._call("POST", f"/crm/properties/{V}/{obj}", json=body)
         lines.append(f"# created {obj}.{name}")

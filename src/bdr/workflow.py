@@ -2057,6 +2057,9 @@ class Workflow:
         hubspot_id = self.crm.upsert_contact(c, co)
         with self.sf.begin() as s:
             s.get(Contact, c.id, with_for_update=True).hubspot_id = hubspot_id
+        company_hs = self.crm.link_company(hubspot_id, co)  # the contact shows its company (016)
+        with self.sf.begin() as s:
+            s.get(Company, co.id, with_for_update=True).hubspot_id = company_hs
 
     def _h_crm_log_email(self, p: dict) -> None:
         with self.sf() as s:

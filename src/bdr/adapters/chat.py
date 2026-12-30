@@ -268,20 +268,29 @@ def reply_blocks(message, contact, thread, company_name: str = "", company=None)
     name = esc(" ".join(x for x in (contact.first_name, contact.last_name) if x))
     role = ", ".join(esc(x) for x in (contact.title, company_name) if x)
     head = f"*{name}* · {role} ({esc(contact.email)})" if role else f"*{name}* ({esc(contact.email)})"
+    book_at = getattr(message, "book_at", None)
     buttons = [
-        button("Send", "approve", message.id, "primary"),
+        button("Send and book" if book_at else "Send", "approve", message.id, "primary"),
         button("Edit", "edit", message.id),
     ]
-    if read.get("category") == "meeting":
+    if book_at:  # free on the calendar: one click makes the invite, sends this, then makes the deal
+        buttons.append(button("Change time", "booking_time", f"{contact.id}|{int(book_at.timestamp())}"))
+    elif read.get("category") == "meeting":
         buttons.append(button("Set the time", "booking_time", _picker_value(contact, read)))
     buttons += [
         button("I'll handle it", "handle_myself", message.id),
         button("Stop", "stop_contact", contact.id, "danger"),
     ]
+    free = (
+        [md(f"📅 *Free on the calendar:* {when_text(book_at)}. Send and book makes the invite first.")]
+        if book_at
+        else []
+    )
     return [
         md(head),
         md(_kind_line(read)),
         plain(f"\u201c{_their_words(theirs.body if theirs else '', company)}\u201d"),
+        *free,
         note("*Suggested answer*"),
         plain(message.body or ""),
         actions(*buttons),
