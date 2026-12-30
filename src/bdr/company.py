@@ -17,6 +17,8 @@ class HubSpotIds(BaseModel):
     bdr_owner_id: str = ""
     ae_owner_id: str = ""
     agent_owner_id: str = ""
+    contact_lead_source: str = ""  # lead_source on a new contact; the real CRM requires one
+    deal_source: str = "BDR"
 
 
 class CompanyProfile(BaseModel):

@@ -29,3 +29,10 @@ def test_demo_twice_with_one_inbox_is_refused(session_factory):
     cli.demo("me@test.com", S, session_factory)
     with pytest.raises(SystemExit, match="already a contact"):
         cli.demo("me@test.com", S, session_factory)
+
+
+def test_hubspot_setup_refuses_without_a_token():
+    from bdr.adapters.hubspot import HubSpotRefused
+
+    with pytest.raises(HubSpotRefused, match="HUBSPOT_TOKEN"):
+        cli.hubspot_setup(Settings(_env_file=None, hubspot_token=""))

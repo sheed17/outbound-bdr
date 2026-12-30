@@ -43,6 +43,14 @@
 - 2026-12-29: Slack runs over HTTP (one URL, `/slack/events`, for buttons, the edit window and `/bdr`), not Socket Mode. The app uses two bot scopes: `chat:write` and `commands`. A click only queues a `chat_action` job; the worker runs it and updates the card. `/bdr pause` also sets the pause flag directly in the web process.
 - 2026-12-29: The reply owner presses Send on a reply card, so REPLY_OWNER_SLACK_ID must also be in APPROVER_SLACK_IDS. Every card button needs an approver.
 - 2026-12-29: The worker posts to Slack when SLACK_BOT_TOKEN is set, and uses the fake chat otherwise. Tests block every network connection except the local database.
+- 2026-12-29: HubSpot uses a service key (private apps can no longer be created) and the date-versioned `2026-09` API paths (`/crm/v3/` loses support after September 2027).
+- 2026-12-29: In proof mode the HubSpot client refuses to start unless the token's account is `DEVELOPER_TEST`, its portal matches `HUBSPOT_PORTAL_ID`, and it is not a protected portal listed in `companies/protected.yaml` (Brewbird's 40006815). The list lives in data, not code; if it is missing, the client refuses.
+- 2026-12-29: No plan relies on HubSpot webhooks: call outcomes and opt-outs are polled (plan 4).
+- 2026-12-29: The HubSpot adapter lives in `src/bdr/adapters/hubspot.py` (the plan said `crm.py`, which keeps the interface and the fake). Tasks, deals and meetings carry our key in a custom `bdr_ref` field, so a retry after a timeout finds the record instead of making a second. Logged emails have no key; a timeout can log one twice, which is harmless.
+- 2026-12-29: The deal name and close date use the month the deal is created (Pacific), not the meeting's month. Meetings last 30 minutes and are owned by the BDR owner; deals by the account executive owner. A new contact gets `lead_source` from the profile (`Outbound BDR` in the test account).
+- 2026-12-29: HubSpot 429s and 5xx are retried after 1, 2, 4 and 8 seconds, then raised as a service outage (the job waits 30 minutes). HubSpot documents no Retry-After header.
+- 2026-12-29: The Deskpour Proof test account (portal 248585668) has one owner, so it stands in for both the BDR and the AE owner. Custom fields on tasks and meetings work there; meetings keep them in the `meeting` group, tasks in `taskinformation`. No separate task, email or meeting scopes were needed.
+- 2026-12-30: HubSpot stores `closedate` as a datetime and shows it in the account's time zone (the test account is US/Eastern), so midnight UTC showed the day before. Close dates are now sent as noon on the intended day in the account's time zone, read from the account at startup. Task due times and meeting times are exact moments and were already right. The test deal's close date was corrected to Dec 31.
 
 ## For later (logged 2026-12-29, not built)
 
@@ -53,3 +61,8 @@
 - Reply drafts use the subject "Re: <our company>". Use the real thread subject once Smartlead threading is built (Task 9).
 - `evals/run.py` and `evals/samples.py` call the real models and are not in CI. Run them by hand after any prompt change.
 - Railway health is checked only through /health on the web service. The worker has no health endpoint; plan 4 should add a heartbeat.
+
+## To decide before Brewbird (logged 2026-12-30)
+
+- HubSpot company records: the adapter links contacts, tasks, emails, deals and meetings to the contact only. Neither the contact nor the deal is linked to a HubSpot company record. Brewbird's process creates the deal from the contact and checks for an open deal at that office, so decide whether to find or create the company record (by domain) and link the contact and deal to it.
+- Contact owner: new contacts get no `hubspot_owner_id`. At Brewbird, RevOps assigns accounts to BDRs and workflow 5362753218 syncs owners. Decide whether the agent sets an owner on contacts it creates (its own `agent_owner_id`, the BDR, or none and leave it to RevOps).
