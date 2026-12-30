@@ -291,9 +291,10 @@ def main(argv: list[str] | None = None) -> None:
         from bdr.gmail_login import login
 
         settings = get_settings()
-        if load_company(settings.company).inbox(args.inbox) is None:
+        company = load_company(settings.company)
+        if company.inbox(args.inbox) is None:
             sys.exit(f"{args.inbox} is not under sending_inboxes in companies/{settings.company}.yaml.")
-        print(login(settings, args.inbox))
+        print(login(settings, args.inbox, account_executive=company.account_executive))
     elif args.command == "gmail-check":
         from bdr.adapters.gmail import GmailRefused
 

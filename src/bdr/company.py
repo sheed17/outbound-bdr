@@ -38,6 +38,13 @@ class SendingInbox(BaseModel):
     daily_limit: int = 20  # every email the agent sends from this inbox in a day, follow-ups included
 
 
+class Bdr(BaseModel):
+    name: str
+    value: str
+    owner_id: str = ""
+    slack_id: str = ""
+
+
 class CompanyProfile(BaseModel):
     name: str
     slug: str
@@ -54,6 +61,14 @@ class CompanyProfile(BaseModel):
     do_not_pitch: list[str] = []
     outsourced_employers: list[str] = []
     approved_customer_names: list[str] = []
+    # The calendar meetings are booked on. It must be a sending inbox: its Gmail sign-in also allows the
+    # calendar. Choosing among several account executives is plan 4 (it needs John's rule).
+    account_executive: str = ""
+    meeting_minutes: int = 30
+    meeting_title: str = "{company} | {us}"  # Brewbird's is "[Company] | BrewBird"
+    # BDRs who take credit for ALF's deals, in turn when nobody owns the account (locked 2026-12-30).
+    # `value` is what the deal's `bdr` field holds; `owner_id` is their HubSpot owner id.
+    bdrs: list[Bdr] = []
     meeting_platform: str = (
         ""  # e.g. "Google Meet": replies to meeting requests say so and promise the invite
     )
@@ -66,6 +81,8 @@ class CompanyProfile(BaseModel):
         for inbox in self.sending_inboxes:
             if inbox.email.lower().rpartition("@")[2] not in {d.lower() for d in self.sender_domains}:
                 raise ValueError(f"sending inbox {inbox.email} is not on sender_domains")
+        if self.account_executive and self.inbox(self.account_executive) is None:
+            raise ValueError("account_executive must be one of sending_inboxes; its sign-in has the calendar")
         return self
 
     def inbox(self, email: str | None) -> SendingInbox | None:

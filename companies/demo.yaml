@@ -10,6 +10,11 @@ product_facts:
   - Free tasting on site, about 30 minutes
 sender_name: Rasheed
 meeting_platform: Google Meet   # meetings are a Google Meet on the account executive's calendar
+account_executive: rasheed@trydeskpour.work   # the proof's stand-in AE: meetings go on this calendar
+meeting_minutes: 30          # Brewbird's Discovery Meeting is 30 minutes (docs/brewbird-facts.md)
+meeting_title: "{company} | {us}"
+bdrs:                        # who gets credit on ALF's deals; in turn when nobody owns the account
+  - {name: Rasheed Samady, value: Rasheed Samady, owner_id: "108965953"}
 sender_domains: [deskpour.work, trydeskpour.work]   # the first is the main domain; both send
 signoff:                    # the last line of every email
   name: Rasheed Samady

@@ -11,7 +11,7 @@ import httpx
 import pytest
 import respx
 
-from bdr.adapters.gmail import API, TOKEN_URL, GmailMailer, GmailRefused, SignInFailed
+from bdr.adapters.gmail import API, SCOPES, TOKEN_URL, GmailMailer, GmailRefused, SignInFailed
 from bdr.adapters.mailer import MailRejected
 from bdr.company import SendingInbox, load_company
 from bdr.config import Settings
@@ -467,6 +467,42 @@ def test_exchange_refuses_a_sign_in_as_someone_else(google):
     with pytest.raises(RuntimeError, match="not rasheed@deskpour.work"):
         exchange(settings(), "code", "http://127.0.0.1:5000", "v", A, http=httpx.Client())
     assert exchange(settings(), "code", "http://127.0.0.1:5000", "v", B, http=httpx.Client()) == "new-refresh"
+
+
+def test_the_account_executive_also_allows_its_calendar():
+    from urllib.parse import parse_qs, urlparse
+
+    from bdr.adapters.calendar import CALENDAR_SCOPES
+    from bdr.gmail_login import auth_url, scopes_for
+
+    assert scopes_for(A, "") == SCOPES
+    assert scopes_for(A, A.upper()) == SCOPES + CALENDAR_SCOPES
+    url = auth_url("cid", "http://127.0.0.1:5000", A, "ch", "st", scopes_for(A, A))
+    assert parse_qs(urlparse(url).query)["scope"][0].split()[-2:] == [
+        "https://www.googleapis.com/auth/calendar.events",
+        "https://www.googleapis.com/auth/calendar.freebusy",
+    ]
+
+
+def test_exchange_refuses_a_calendar_sign_in_without_the_calendar(google):
+    from bdr.adapters.calendar import CALENDAR_SCOPES
+    from bdr.gmail_login import exchange
+
+    google.post(TOKEN_URL).mock(
+        return_value=httpx.Response(
+            200, json={"access_token": "a", "refresh_token": "r", "scope": " ".join(SCOPES)}
+        )
+    )
+    with pytest.raises(RuntimeError, match="calendar.events"):
+        exchange(
+            settings(),
+            "code",
+            "http://127.0.0.1:5000",
+            "v",
+            A,
+            http=httpx.Client(),
+            scopes=SCOPES + CALENDAR_SCOPES,
+        )
 
 
 def test_exchange_needs_both_permissions(google):
