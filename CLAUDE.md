@@ -44,3 +44,4 @@ If a plan and the design disagree, follow the plan and tell me.
 - `uv run alembic upgrade head`: migrations
 - `uv run uvicorn bdr.web:app --reload`: web
 - `uv run python -m bdr.worker`: worker
+- Railway web: https://outbound-bdr-production.up.railway.app (`curl …/health` should return `{"status":"ok","mode":"proof"}`)
