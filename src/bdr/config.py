@@ -1,0 +1,77 @@
+"""Settings from the environment. One field per line of .env.example."""
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import SecretStr, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+PROOF_COMPANY = "demo"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    mode: Literal["proof", "live"] = "proof"
+    company: str = PROOF_COMPANY
+    demo_mode: bool = False
+    database_url: str = "postgresql+psycopg://bdr:bdr@localhost:5433/bdr"
+    allowed_recipients: str = ""
+
+    anthropic_api_key: SecretStr = SecretStr("")
+    writer_model: str = "claude-opus-5-6"
+    reader_model: str = "claude-haiku-5-5"
+    model_max_usd_per_day: float = 5
+
+    slack_bot_token: SecretStr = SecretStr("")
+    slack_signing_secret: SecretStr = SecretStr("")
+    slack_channel_id: str = ""
+    approver_slack_ids: str = ""
+    admin_slack_ids: str = ""
+    calls_per_day: int = 50
+    reply_owner_slack_id: str = ""
+    reply_backup_slack_id: str = ""
+
+    hubspot_token: SecretStr = SecretStr("")
+    hubspot_portal_id: str = ""
+
+    smartlead_api_key: SecretStr = SecretStr("")
+    smartlead_campaign_id: str = ""
+    smartlead_webhook_secret: SecretStr = SecretStr("")
+
+    socrata_app_token: SecretStr = SecretStr("")
+    tavily_api_key: SecretStr = SecretStr("")
+    radar_channel_id: str = ""
+
+    max_new_companies_per_day: int = 12
+    apify_token: SecretStr = SecretStr("")
+    apify_max_usd_per_run: float = 1
+    apify_max_usd_per_day: float = 3
+    apify_max_usd_per_month: float = 60
+    sec_user_agent: str = ""
+
+    operator_name: str = "ALF"
+    operator_max_usd_per_day: float = 2
+
+    google_service_account_json: SecretStr = SecretStr("")
+    sentry_dsn: SecretStr = SecretStr("")
+
+    @model_validator(mode="after")
+    def _mode_matches_company(self):
+        if self.mode == "proof" and self.company != PROOF_COMPANY:
+            raise ValueError(f"proof mode runs only as COMPANY={PROOF_COMPANY}")
+        if self.mode == "live":
+            if self.company == PROOF_COMPANY:
+                raise ValueError("live mode cannot run as the made-up company")
+            if self.demo_mode:
+                raise ValueError("DEMO_MODE is refused in live mode")
+        return self
+
+    @property
+    def allowed_recipient_set(self) -> set[str]:
+        return {a.strip().lower() for a in self.allowed_recipients.split(",") if a.strip()}
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
