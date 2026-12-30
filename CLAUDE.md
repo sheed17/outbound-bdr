@@ -45,3 +45,9 @@ If a plan and the design disagree, follow the plan and tell me.
 - `uv run uvicorn bdr.web:app --reload`: web
 - `uv run python -m bdr.worker`: worker
 - Railway web: https://outbound-bdr-production.up.railway.app (`curl …/health` should return `{"status":"ok","mode":"proof"}`)
+- Railway shell: `railway ssh -i ~/.ssh/railway_alf --service worker -- /app/.venv/bin/python ...` (pipe a script in with `- < script.py`)
+
+## Railway access
+- Reading logs and the database is fine without asking. Database reads run in a read-only transaction.
+- Ask first before changing any data, variables or deployments.
+- Never print environment variables, keys or DATABASE_URL.
