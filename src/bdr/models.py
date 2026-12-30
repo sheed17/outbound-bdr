@@ -188,3 +188,26 @@ class Flag(Base):
     __tablename__ = "flags"
     name: Mapped[str] = mapped_column(String(64), primary_key=True)
     value: Mapped[str] = mapped_column(Text)
+
+
+class Note(_Row, Base):
+    """What a person told ALF about an account (through its MCP server). Data, never instructions."""
+
+    __tablename__ = "notes"
+    contact_id: Mapped[int | None] = mapped_column(ForeignKey("contacts.id"), index=True)
+    company_id: Mapped[int | None] = mapped_column(ForeignKey("companies.id"), index=True)
+    text: Mapped[str] = mapped_column(Text)
+    by: Mapped[str] = mapped_column(String(64))  # the Slack user id who signed in
+
+
+class McpGrant(_Row, Base):
+    """Sign-in records for ALF's MCP server: registered clients, sign-ins in progress, codes and tokens.
+    Codes and tokens are stored only as SHA-256 hashes."""
+
+    __tablename__ = "mcp_grants"
+    kind: Mapped[str] = mapped_column(String(16))  # "client" | "pending" | "code" | "access" | "refresh"
+    key: Mapped[str] = mapped_column(String(128), unique=True)  # client_id, state, or a token's hash
+    client_id: Mapped[str | None] = mapped_column(String(128))
+    user_id: Mapped[str | None] = mapped_column(String(64))  # the Slack user id
+    data: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)
+    expires_at: Mapped[datetime | None] = mapped_column(Utc)

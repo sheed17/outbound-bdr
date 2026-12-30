@@ -1,3 +1,5 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from slack_bolt.adapter.starlette.handler import to_bolt_request, to_starlette_response
@@ -6,8 +8,21 @@ from starlette.concurrency import run_in_threadpool
 from bdr.config import get_settings
 from bdr.db import get_session_factory
 
-app = FastAPI(title="bdr")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """The MCP server's sessions need its session manager running for the app's whole life."""
+    server = getattr(app.state, "mcp", None)
+    if server is None:
+        yield
+        return
+    async with server.session_manager.run():
+        yield
+
+
+app = FastAPI(title="bdr", lifespan=lifespan)
 app.state.slack = None  # the Bolt app; built on the first Slack request, or set by tests
+app.state.mcp = None
 
 
 @app.get("/health")
@@ -36,3 +51,18 @@ async def slack_events(request: Request):
     # Bolt is synchronous and touches the database, so it runs off the event loop.
     response = await run_in_threadpool(bolt.dispatch, to_bolt_request(request, body))
     return to_starlette_response(response)
+
+
+def mount_mcp(app: FastAPI, settings, session_factory, http=None, clock=None) -> bool:
+    """ALF's MCP server at /mcp, with its sign-in routes. Off unless its settings are all set."""
+    from bdr.mcp_server import build_mcp, enabled
+
+    if not enabled(settings):
+        return False
+    server, _ = build_mcp(settings, session_factory, http=http, clock=clock)
+    app.state.mcp = server
+    app.mount("/", server.streamable_http_app(host="0.0.0.0"))  # after our own routes: they match first
+    return True
+
+
+mount_mcp(app, get_settings(), get_session_factory())

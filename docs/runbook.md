@@ -32,6 +32,12 @@ Locally, use `uv run python -m bdr.cli <command>`.
 - Change time after a booking does not move the event yet: move it in Google Calendar and HubSpot by hand.
 - `demo-reset` clears our records of an event but never deletes it from Google Calendar: delete test events there by hand.
 
+## ALF in Claude (the MCP server)
+- Connector URL: `https://outbound-bdr-production.up.railway.app/mcp`. People sign in with Slack as themselves.
+- It is off unless PUBLIC_URL, SLACK_CLIENT_ID, SLACK_CLIENT_SECRET and SLACK_TEAM_ID are all set on the web service.
+- Anyone signed in can pause. Only `ADMIN_SLACK_IDS` can resume. Nothing in it sends email or writes to HubSpot.
+- To sign everyone out, delete the `access` and `refresh` rows in `mcp_grants` (ask first: that's deleting data).
+
 ## A card says "We can't tell whether the email went out" (`needs_human`)
 ALF never resends when it is unsure (rule 5). This card appears when a send timed out or the worker
 stopped mid-send, and the email was not found in the inbox's Sent folder.
