@@ -68,6 +68,7 @@
   - Deliverability: the first `deskpour.work` follow-up went to spam and the `trydeskpour.work` email reached the inbox. Expected for new domains; no work planned for the proof.
 - 2026-12-30: A Gmail token that stops working no longer stops the worker. That inbox is listed as signed out; its email waits (rescheduled, using no retries) and the poll alerts once a day per inbox until `gmail-login` is run again. A token found dead during a send uses one retry before the wait starts. A token that signs in as the wrong account still refuses to start.
 - 2026-12-30: The first mail poll ever starts from now, not a day back, so mail already in the inboxes is never treated as a reply.
+- 2026-12-30: The booking card is how a meeting reaches HubSpot. With a proposed time it offers Confirm and Change time; without one (the call card's Booked, or a reply with no clear time) it offers only Set the time, and nothing goes to HubSpot until a person picks one. Only approvers can click. The time picker shows the clicker's time zone; cards show Pacific. A second confirm says who booked it and for when, and changes nothing: one deal and one meeting per contact per sequence.
 
 ## For later (logged 2026-12-29, not built)
 

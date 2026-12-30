@@ -4,13 +4,14 @@ request's signature and answers 401 when it is wrong."""
 
 import json
 import logging
+from datetime import UTC, datetime
 
 from slack_bolt import App
 from slack_bolt.authorization import AuthorizeResult
 from slack_sdk import WebClient
 from sqlalchemy.orm import Session, sessionmaker
 
-from bdr.adapters.chat import note, plain
+from bdr.adapters.chat import note, plain, when_text
 from bdr.company import load_company
 from bdr.config import Settings
 from bdr.jobs import enqueue
@@ -136,6 +137,70 @@ def build_bolt_app(settings: Settings, session_factory: sessionmaker[Session], c
         ack()
         queue(action="approve", by=user, edited_body=text, **meta)
 
+    @bolt.action("booking_confirm")
+    def on_booking_confirm(ack, body, action):
+        ack()
+        user = body["user"]["id"]
+        if user not in approvers:
+            refuse(body, "Only approvers can book a meeting.")
+            return
+        cid, stamp = action["value"].split("|")
+        when = datetime.fromtimestamp(int(stamp), UTC).isoformat()
+        queue(action="booking_confirm", by=user, contact_id=int(cid), starts_at=when, **card_of(body))
+
+    @bolt.action("booking_time")
+    def on_booking_time(ack, body, action):
+        ack()
+        user = body["user"]["id"]
+        if user not in approvers:
+            refuse(body, "Only approvers can book a meeting.")
+            return
+        card = card_of(body)
+        meta = {"contact_id": int(action["value"]), "channel": card["channel"], "ts": card["ts"]}
+        slack.views_open(
+            trigger_id=body["trigger_id"],
+            view={
+                "type": "modal",
+                "callback_id": "booking_time",
+                "private_metadata": json.dumps(meta),
+                "title": {"type": "plain_text", "text": "Meeting time"},
+                "submit": {"type": "plain_text", "text": "Book it"},
+                "close": {"type": "plain_text", "text": "Cancel"},
+                "blocks": [
+                    {
+                        "type": "input",
+                        "block_id": "when",
+                        "label": {"type": "plain_text", "text": "When is the meeting?"},
+                        "element": {"type": "datetimepicker", "action_id": "at"},
+                        "hint": {
+                            "type": "plain_text",
+                            "text": "In your own time zone. The card shows Pacific.",
+                        },
+                    }
+                ],
+            },
+        )
+
+    @bolt.view("booking_time")
+    def on_booking_time_submit(ack, body, view):
+        user = body["user"]["id"]
+        meta = json.loads(view["private_metadata"])
+        if user not in approvers:
+            ack(response_action="errors", errors={"when": "Only approvers can book a meeting."})
+            return
+        stamp = (view["state"]["values"].get("when", {}).get("at") or {}).get("selected_date_time")
+        if not stamp:
+            ack(response_action="errors", errors={"when": "Pick the meeting's date and time."})
+            return
+        when = datetime.fromtimestamp(int(stamp), UTC)
+        if when <= datetime.now(UTC):
+            ack(
+                response_action="errors", errors={"when": "That time has passed. Pick the real meeting time."}
+            )
+            return
+        ack()
+        queue(action="booking_confirm", by=user, starts_at=when.isoformat(), **meta)
+
     @bolt.command("/bdr")
     def on_command(ack, command):
         user, word = command["user_id"], (command.get("text") or "").strip().lower()
@@ -204,12 +269,22 @@ def chat_action_handlers(wf, chat) -> dict:
         elif action in ("hand_back", "close"):
             wf.decide(cid, action, by)
             text = f"Handed back by <@{by}>." if action == "hand_back" else f"Closed by <@{by}>."
+        elif action == "booking_confirm":
+            when = datetime.fromisoformat(p["starts_at"])
+            result = wf.confirm_booking(cid, when, by)
+            if result == "booked":
+                text = f"Booked for {when_text(when)} by <@{by}>. The meeting and deal go to HubSpot."
+            elif result == "already_booked":
+                who, at = wf.booking_of(cid)
+                text = f"Already booked for {when_text(at)} by {f'<@{who}>' if who else 'someone else'}."
+            else:
+                text = "Not booked: this person is suppressed."
         elif action.startswith("call_"):
             outcome = {"call_no_answer": "no_answer", "call_booked": "booked", "call_stop": "stop"}[action]
             wf.on_call_outcome(cid, outcome)
             text = {
                 "no_answer": f"No answer, logged by <@{by}>. The emails carry on.",
-                "booked": f"Booked by <@{by}>. A card will ask for the meeting time.",
+                "booked": f"Booked by <@{by}>. A card asks for the meeting time; HubSpot waits for it.",
                 "stop": f"Stopped by phone, logged by <@{by}>.",
             }[outcome]
         else:

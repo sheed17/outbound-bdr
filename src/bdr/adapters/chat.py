@@ -5,8 +5,10 @@ exactly as written, line breaks kept, never parsed for mentions, links or format
 labels use mrkdwn."""
 
 import re
+from datetime import datetime
 from typing import Protocol
 
+from bdr.clock import PT
 from bdr.company import load_company
 from bdr.rules import body_without_footer
 
@@ -149,6 +151,34 @@ def approval_blocks(message, contact, trigger, company_name: str = "") -> list[d
     ]
 
 
+def when_text(starts_at: datetime) -> str:
+    """ "Wed Feb 17, 10:00 AM PT": meeting times on cards are always shown in Pacific time."""
+    return starts_at.astimezone(PT).strftime("%a %b %d, %-I:%M %p PT")
+
+
+def booking_blocks(contact, starts_at: datetime | None, their_words: str) -> list[dict]:
+    """With a time: Confirm or Change time. Without one: only Set the time. Nothing is ever guessed."""
+    head = f"*Meeting with* {_who(contact)} ({esc(contact.email)})"
+    blocks = [md(head)]
+    if their_words:
+        blocks += [note("*What they wrote*"), plain(their_words)]
+    if starts_at:
+        stamp = int(starts_at.timestamp())
+        blocks += [
+            md(f"*Proposed time:* {when_text(starts_at)}"),
+            actions(
+                button("Confirm", "booking_confirm", f"{contact.id}|{stamp}", "primary"),
+                button("Change time", "booking_time", contact.id),
+            ),
+        ]
+    else:
+        blocks += [
+            md("*No time yet.* Nothing is booked in HubSpot until someone sets the meeting time."),
+            actions(button("Set the time", "booking_time", contact.id, "primary")),
+        ]
+    return blocks
+
+
 def _from_inbox(contact) -> list[dict]:
     sender = getattr(contact, "sender", None)
     return [note(f"Sends from *{esc(sender)}*")] if sender else []
@@ -241,11 +271,7 @@ class SlackChat:
         self._post(f"Call {contact.email}", call_blocks(contact, brief))
 
     def post_booking_card(self, contact, starts_at, their_words) -> None:
-        when = starts_at.isoformat() if starts_at else "no time yet"
-        self._post(
-            f"Booking for {contact.email}",
-            [md(f"*Booking* for {_who(contact)} ({esc(contact.email)}): {esc(when)}"), plain(their_words)],
-        )
+        self._post(f"Meeting with {contact.email}", booking_blocks(contact, starts_at, their_words))
 
     def post_decision_card(self, contact, reason, text) -> None:
         self._post(f"{contact.email} needs a person", decision_blocks(contact, reason, text))
