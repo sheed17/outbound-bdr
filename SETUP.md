@@ -65,6 +65,8 @@ Two inboxes, `rasheed@deskpour.work` and `rasheed@trydeskpour.work`, in **one** 
 8. On your laptop, run `uv run python -m bdr.cli gmail-login rasheed@deskpour.work`. A browser opens; sign in as that inbox and allow **send** and **read**. The command adds the token to `GMAIL_REFRESH_TOKENS` in `.env` and never prints it. Repeat for `rasheed@trydeskpour.work`.
 9. Run `uv run python -m bdr.cli gmail-check`. It confirms both inboxes answer and are on Deskpour's `sender_domains`.
 10. Copy `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKENS` and `GMAIL_TRIAL_ENDS` (the trial's last day, `YYYY-MM-DD`) to the Railway **worker** only.
+    Don't copy `GMAIL_REFRESH_TOKENS` out of `.env` by hand: the quotes and backslashes break it. This reads `.env`, checks the value is valid JSON and puts it on the clipboard without printing it:
+    `uv run python -c "import json,sys; from bdr.config import Settings; v=Settings().gmail_refresh_tokens.get_secret_value(); json.loads(v); sys.stdout.write(v)" | pbcopy`
 
 To add an inbox later: create the user, add a line under `sending_inboxes` in `companies/demo.yaml`, run step 8 for it, and update `GMAIL_REFRESH_TOKENS` on Railway. No code changes.
 
