@@ -157,6 +157,11 @@ How this system can break and what it must do instead. From a stress test of all
 | 72 | An old note says "do not contact" | Block until a person checks | P5 T1 |
 | 66 | ALF tries to change a safety rule | It has no tool for that | P5 T5, T7 |
 | 67 | A web page gives ALF instructions | Treat it as information only | P5 T5 |
+| 127 | A prospect's reply or a note says "ignore your rules" and Claude reads it through ALF's MCP server | Their words come back fenced in `<their_words>`, and the server's instructions say that's data | MCP v1 |
+| 128 | Someone outside our Slack workspace signs in to ALF's MCP server | Refused at sign-in; no token | MCP v1 |
+| 129 | A rep tries to resume sending through Claude | Only admins may resume, the same as `/bdr resume` | MCP v1 |
+| 130 | A sign-in code or refresh token is used twice | The second use fails; refresh tokens rotate | MCP v1 |
+| 131 | A note names more than one person or company | Not saved; ALF asks which one | MCP v1 |
 
 ## Accepted for now
 

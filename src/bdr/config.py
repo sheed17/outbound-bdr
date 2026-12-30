@@ -33,6 +33,11 @@ class Settings(BaseSettings):
     calls_per_day: int = 50
     reply_owner_slack_id: str = ""
     reply_backup_slack_id: str = ""
+    # ALF's MCP server: people sign in with Slack (the same Slack app). Empty means the server is off.
+    public_url: str = ""  # e.g. https://outbound-bdr-production.up.railway.app
+    slack_client_id: str = ""
+    slack_client_secret: SecretStr = SecretStr("")
+    slack_team_id: str = ""  # only members of this workspace may sign in
 
     hubspot_token: SecretStr = SecretStr("")
     hubspot_portal_id: str = ""

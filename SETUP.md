@@ -72,6 +72,12 @@ To add an inbox later: create the user, add a line under `sending_inboxes` in `c
 
 If you change either inbox's password, its token stops working: run step 8 again for that inbox. The trial allows 500 emails a day per inbox, far above what the proof sends. Add billing before day 14, or the Workspace is suspended.
 
+## ALF in Claude (MCP server, optional)
+
+1. In the Slack app's settings (api.slack.com/apps, the same app): **OAuth & Permissions → Redirect URLs**, add `https://outbound-bdr-production.up.railway.app/slack/oauth/callback`.
+2. From **Basic Information**, copy the Client ID and Client Secret into Railway's web service as `SLACK_CLIENT_ID` and `SLACK_CLIENT_SECRET` yourself (never paste them in chat). Set `SLACK_TEAM_ID` to the workspace id (starts with T) and `PUBLIC_URL` to the Railway web URL.
+3. In Claude: **Settings → Connectors → Add custom connector**, URL `https://outbound-bdr-production.up.railway.app/mcp`, and sign in with Slack.
+
 ## First prompt
 
 > Read CLAUDE.md and docs/superpowers/plans/2026-12-27-01-walking-skeleton.md. Use superpowers:executing-plans. Create a branch, then do Tasks 1 through 5 in order, committing after each. I don't have outside accounts yet, so use the fakes and skip the Railway deploy step until I say it's ready. Stop after Task 5 and show me the test results and a plain-English summary of what works.

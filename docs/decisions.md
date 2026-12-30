@@ -102,6 +102,8 @@
 
 - 2026-12-30 (relay 023): triggers ranked new workplace hire and new office first; plan 2 first, new-hire feed first in plan 3. A click counts after 5 minutes from sending. Opens raise priority, never ping; no tracking pixel by default. Neighbor tasting later in plan 3, from the deal stage. Distill and Celoia contact lists in the send check are a launch blocker; replaced Brok routines get turned off at go-live.
 
+- 2026-12-30: ALF's MCP server, first version (relays 011 and 022). Served by the web app at `/mcp` (Streamable HTTP, MCP Python SDK 2.4.1). People sign in with Slack (OpenID Connect, our Slack app, our workspace only); ALF issues its own tokens, stored as hashes, 8-hour access and 30-day rotating refresh, refused for any other server. Six tools: today's activity, look up, who needs a person, pause, resume (admins only, like `/bdr resume`), save a note. Notes are stored in ALF only, not HubSpot yet. Off until PUBLIC_URL, SLACK_CLIENT_ID, SLACK_CLIENT_SECRET and SLACK_TEAM_ID are set.
+
 ## Open, for John and Manit later (logged 2026-12-30, relay 021)
 
 - The design blocks companies owned by a rep, but the locked credit rule gives credit to the account's owner. Every BDR was topped up to about 200 owned companies on Dec 22. **Mostly solved (relay 023):** ALF starts on unowned companies (317 graded A or B, 2,109 in all). Working owned but untouched accounts is a later choice for John and Manit.
