@@ -50,6 +50,7 @@
 - 2026-12-29: The deal name and close date use the month the deal is created (Pacific), not the meeting's month. Meetings last 30 minutes and are owned by the BDR owner; deals by the account executive owner. A new contact gets `lead_source` from the profile (`Outbound BDR` in the test account).
 - 2026-12-29: HubSpot 429s and 5xx are retried after 1, 2, 4 and 8 seconds, then raised as a service outage (the job waits 30 minutes). HubSpot documents no Retry-After header.
 - 2026-12-29: The Deskpour Proof test account (portal 248585668) has one owner, so it stands in for both the BDR and the AE owner. Custom fields on tasks and meetings work there; meetings keep them in the `meeting` group, tasks in `taskinformation`. No separate task, email or meeting scopes were needed.
+- 2026-12-30: HubSpot stores `closedate` as a datetime and shows it in the account's time zone (the test account is US/Eastern), so midnight UTC showed the day before. Close dates are now sent as noon on the intended day in the account's time zone, read from the account at startup. Task due times and meeting times are exact moments and were already right. The test deal's close date was corrected to Dec 31.
 
 ## For later (logged 2026-12-29, not built)
 
@@ -60,3 +61,8 @@
 - Reply drafts use the subject "Re: <our company>". Use the real thread subject once Smartlead threading is built (Task 9).
 - `evals/run.py` and `evals/samples.py` call the real models and are not in CI. Run them by hand after any prompt change.
 - Railway health is checked only through /health on the web service. The worker has no health endpoint; plan 4 should add a heartbeat.
+
+## To decide before Brewbird (logged 2026-12-30)
+
+- HubSpot company records: the adapter links contacts, tasks, emails, deals and meetings to the contact only. Neither the contact nor the deal is linked to a HubSpot company record. Brewbird's process creates the deal from the contact and checks for an open deal at that office, so decide whether to find or create the company record (by domain) and link the contact and deal to it.
+- Contact owner: new contacts get no `hubspot_owner_id`. At Brewbird, RevOps assigns accounts to BDRs and workflow 5362753218 syncs owners. Decide whether the agent sets an owner on contacts it creates (its own `agent_owner_id`, the BDR, or none and leave it to RevOps).

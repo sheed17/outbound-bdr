@@ -11,7 +11,9 @@ import logging
 import time
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
+from datetime import time as clock_time
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
 import yaml
@@ -110,6 +112,10 @@ class HubSpotCrm:
     def _check_account(self) -> str:
         info = self._call("GET", f"/account-info/{V}/details")
         portal, kind = str(info.get("portalId")), info.get("accountType")
+        try:  # HubSpot shows date fields in the account's time zone
+            self.tz = ZoneInfo(info.get("timeZone") or "America/Los_Angeles")
+        except (ZoneInfoNotFoundError, ValueError):
+            self.tz = PT
         if self.settings.mode == "proof":
             try:
                 protected = {str(p) for p in yaml.safe_load(PROTECTED_FILE.read_text())["hubspot_portals"]}
@@ -147,6 +153,11 @@ class HubSpotCrm:
                 raise RuntimeError(f"HubSpot {r.status_code} on {method} {path}: {message}")
             return r.json() if r.content else {}
         raise AssertionError("unreachable")
+
+    def _day(self, day: date) -> str:
+        """A date-only field that HubSpot stores as a datetime (closedate). Noon in the account's time
+        zone shows as the same day for anyone in the US; midnight UTC showed the day before."""
+        return _ts(datetime.combine(day, clock_time(12), self.tz))
 
     def _find(self, object_type: str, key: str) -> str | None:
         flt = {"propertyName": "bdr_ref", "operator": "EQ", "value": key}
@@ -222,7 +233,7 @@ class HubSpotCrm:
                 "dealstage": self.ids.discovery_stage_id,
                 "deal_source": self.ids.deal_source,
                 "number_of_brewers": "1",
-                "closedate": last.isoformat(),
+                "closedate": self._day(last),
                 "demo_notes": notes or "",
             }
             if self.ids.ae_owner_id:

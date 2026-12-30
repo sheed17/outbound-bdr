@@ -56,7 +56,7 @@ COMPANY = SimpleNamespace(id=1, name="Northlake", city="San Francisco", domain="
 def hs():
     with respx.mock(base_url=API, assert_all_called=False) as mock:
         mock.get("/account-info/2026-09/details").respond(
-            json={"portalId": int(PORTAL), "accountType": "DEVELOPER_TEST"}
+            json={"portalId": int(PORTAL), "accountType": "DEVELOPER_TEST", "timeZone": "US/Eastern"}
         )
         yield mock
 
@@ -240,7 +240,8 @@ def test_deal_name_stage_source_brewers_close_date_and_meeting(hs):
     p = deal["properties"]
     assert p["dealname"] == "Northlake - San Francisco, Feb 2027"
     assert (p["pipeline"], p["dealstage"]) == ("pipe-1", "stage-disc")
-    assert (p["deal_source"], p["number_of_brewers"], p["closedate"]) == ("BDR", "1", "2027-02-28")
+    assert (p["deal_source"], p["number_of_brewers"]) == ("BDR", "1")
+    assert p["closedate"] == "2027-02-28T17:00:00.000Z"  # noon on Feb 28 in the account's Eastern time
     assert p["hubspot_owner_id"] == "own-ae" and p["demo_notes"] == "notes here"
     assert p["bdr_ref"] == "crm_deal:7:1"
     assert deal["associations"][0]["types"][0]["associationTypeId"] == 3
@@ -260,7 +261,45 @@ def test_close_date_is_the_last_day_of_the_booking_month_in_pacific(hs):
     now = datetime(2027, 3, 1, 5, tzinfo=UTC)  # still Feb 28 in Pacific
     crm(clock=lambda: now).create_deal_and_meeting(contact(), COMPANY, now, "", key="k")
     p = json.loads(deals.calls[0].request.content)["properties"]
-    assert p["closedate"] == "2027-02-28" and p["dealname"].endswith("Feb 2027")
+    assert p["closedate"].startswith("2027-02-28") and p["dealname"].endswith("Feb 2027")
+
+
+@pytest.mark.parametrize(
+    "tz", ["US/Eastern", "US/Pacific", "America/Chicago", "Pacific/Honolulu", None, "Not/AZone"]
+)
+def test_close_date_reads_as_the_intended_day_in_the_account_time_zone(tz):
+    from zoneinfo import ZoneInfo
+
+    with respx.mock(base_url=API) as mock:
+        info = {"portalId": int(PORTAL), "accountType": "DEVELOPER_TEST"}
+        if tz:
+            info["timeZone"] = tz
+        mock.get("/account-info/2026-09/details").respond(json=info)
+        mock.post(url__regex=r".*/search$").respond(json={"total": 0, "results": []})
+        deals = mock.post("/crm/objects/2026-09/deals").respond(json={"id": "d"})
+        mock.post("/crm/objects/2026-09/meetings").respond(json={"id": "m"})
+        now = datetime(2026, 12, 30, 6, tzinfo=UTC)  # Dec 29 in Pacific
+        crm(clock=lambda: now).create_deal_and_meeting(contact(), COMPANY, now, "", key="k")
+    stored = json.loads(deals.calls[0].request.content)["properties"]["closedate"]
+    shown = datetime.fromisoformat(stored.replace("Z", "+00:00"))
+    for viewer in ("US/Eastern", "US/Pacific", "Pacific/Honolulu", tz if tz and tz != "Not/AZone" else "UTC"):
+        assert shown.astimezone(ZoneInfo(viewer)).date().isoformat() == "2026-12-31", viewer
+
+
+def test_task_and_meeting_times_are_the_exact_moment(hs):
+    tasks = hs.post("/crm/objects/2026-09/tasks").respond(json={"id": "t"})
+    hs.post(url__regex=r".*/search$").respond(json={"total": 0, "results": []})
+    hs.post("/crm/objects/2026-09/deals").respond(json={"id": "d"})
+    meetings = hs.post("/crm/objects/2026-09/meetings").respond(json={"id": "m"})
+    ten_pacific = datetime(2027, 2, 10, 18, tzinfo=UTC)
+    c = crm()
+    c.create_call_task(contact(), "", ten_pacific, key="k", reason="follow_up", company=COMPANY)
+    c.create_deal_and_meeting(contact(), COMPANY, ten_pacific, "", key="k2")
+    assert (
+        json.loads(tasks.calls[0].request.content)["properties"]["hs_timestamp"] == "2027-02-10T18:00:00.000Z"
+    )
+    mp = json.loads(meetings.calls[0].request.content)["properties"]
+    assert mp["hs_meeting_start_time"] == "2027-02-10T18:00:00.000Z"
 
 
 def test_a_retry_after_a_timeout_makes_one_deal_and_one_meeting(hs):
