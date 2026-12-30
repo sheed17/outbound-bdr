@@ -1423,7 +1423,7 @@ class Workflow:
             else:
                 raise ValueError(f"unknown call outcome {outcome}")
 
-    def _booked(self, s: Session, c: Contact, event: Event, starts_at: datetime | None) -> None:
+    def _booked(self, s: Session, c: Contact, event: Event, starts_at: datetime | None, by: str = "") -> None:
         self._fire(s, c, event)
         self._end_sequence(s, c)
         self._stop_colleagues(s, c, "a colleague booked a meeting")
@@ -1435,6 +1435,7 @@ class Workflow:
                 dedupe=f"crm_deal:{c.id}:{c.sequence_no}",
                 contact_id=c.id,
                 starts_at=starts_at.isoformat(),
+                by=by,
             )
         else:
             c.open_decision = "booking_time"
@@ -1446,13 +1447,33 @@ class Workflow:
                 contact_id=c.id,
             )
 
-    def confirm_booking(self, contact_id: int, starts_at: datetime, by: str) -> None:
+    def confirm_booking(self, contact_id: int, starts_at: datetime, by: str) -> str:
+        """A person confirms the meeting time. "booked", "already_booked" (a second click, or a second
+        person: still one deal and one meeting) or "suppressed"."""
         with self.sf.begin() as s:
             c = self._lock(s, contact_id)
             if c.state is State.SUPPRESSED:
                 self._alert(s, f"{c.email} is suppressed; no meeting was booked.")
-                return
-            self._booked(s, c, Event.MEETING_BOOKED, starts_at)
+                return "suppressed"
+            if self.booking_of(contact_id, s) is not None:
+                return "already_booked"
+            self._booked(s, c, Event.MEETING_BOOKED, starts_at, by=by)
+            return "booked"
+
+    def booking_of(self, contact_id: int, s: Session | None = None) -> tuple[str, datetime] | None:
+        """Who confirmed this sequence's meeting, and for when; None if nobody has yet."""
+
+        def find(s: Session):
+            c = s.get(Contact, contact_id)
+            job = s.scalar(select(Job).where(Job.dedupe_key == f"crm_deal:{c.id}:{c.sequence_no}"))
+            if job is None:
+                return None
+            return job.payload.get("by", ""), datetime.fromisoformat(job.payload["starts_at"])
+
+        if s is not None:
+            return find(s)
+        with self.sf() as own:
+            return find(own)
 
     def _h_booking_reminder(self, p: dict) -> None:
         with self.sf.begin() as s:

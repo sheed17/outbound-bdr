@@ -3,7 +3,9 @@ the Slack client is a fake and requests are signed locally with a test secret.""
 
 import json
 import time
+from datetime import UTC, datetime, timedelta
 from urllib.parse import urlencode
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
@@ -451,3 +453,109 @@ def test_a_card_that_failed_to_post_is_posted_again(sh):
     with sh.sf() as s:
         assert s.get(Job, job.id).status == "done"
         assert s.get(Message, sh.draft(cid).id).status == "draft"
+
+
+# ------------------------------------------------------------------ the booking card
+
+WHEN = datetime(2027, 2, 17, 10, tzinfo=ZoneInfo("America/Los_Angeles"))
+
+
+def booking_card(sh, chosen=WHEN):
+    cid, m, card = first_card(sh)
+    sh.click("approve", m.id, card=card)
+    sh.run()
+    sh.reply(cid, "Wednesday at 10 works", read("meeting", chosen_time=chosen))
+    return cid, sh.card("booking_")
+
+
+def submit_time(sh, cid, when, user=APPROVER):
+    meta = json.dumps({"contact_id": cid, "channel": "C1", "ts": "9.0001"})
+    picked = {"type": "datetimepicker", "selected_date_time": int(when.timestamp())} if when else {}
+    payload = {
+        "type": "view_submission",
+        "user": {"id": user},
+        "team": {"id": "T1"},
+        "api_app_id": "A1",
+        "view": {
+            "id": "V2",
+            "type": "modal",
+            "callback_id": "booking_time",
+            "private_metadata": meta,
+            "state": {"values": {"when": {"at": picked}}},
+        },
+    }
+    return sh.interact(payload)
+
+
+def test_a_booking_card_with_a_time_offers_confirm_and_change_time(sh):
+    cid, card = booking_card(sh)
+    text = json.dumps(card)
+    assert "Wed Feb 17, 10:00 AM PT" in text and "Wednesday at 10 works" in text
+    assert '"action_id": "booking_confirm"' in text and '"action_id": "booking_time"' in text
+
+
+def test_confirm_books_one_meeting_and_one_deal_even_when_clicked_twice(sh):
+    cid, card = booking_card(sh)
+    value = f"{cid}|{int(WHEN.timestamp())}"
+    sh.click("booking_confirm", value, card=card)
+    sh.click("booking_confirm", value, user=OWNER, card=card)  # a double click, or a second person
+    sh.run()
+    assert sh.get(cid).state is State.BOOKED
+    assert len(sh.crm.deals) == 1 and sh.crm.deals[0]["starts_at"] == WHEN
+    updates = sh.updates()
+    assert any(f"Booked for Wed Feb 17, 10:00 AM PT by <@{APPROVER}>" in u for u in updates)
+    assert any(f"Already booked for Wed Feb 17, 10:00 AM PT by <@{APPROVER}>" in u for u in updates)
+
+
+def test_only_approvers_can_book(sh):
+    cid, card = booking_card(sh)
+    sh.click("booking_confirm", f"{cid}|{int(WHEN.timestamp())}", user=STRANGER, card=card)
+    sh.click("booking_time", cid, user=STRANGER, card=card)
+    assert submit_time(sh, cid, WHEN, user=STRANGER).json()["response_action"] == "errors"
+    sh.run()
+    assert not sh.crm.deals and sh.get(cid).state is State.CONVERSING
+    assert not sh.slack.of("views.open")
+
+
+def test_change_time_opens_a_picker_and_books_the_new_time(sh):
+    cid, card = booking_card(sh)
+    sh.click("booking_time", cid, card=card)
+    (view,) = sh.slack.of("views.open")
+    assert '"datetimepicker"' in json.dumps(view)
+    later = WHEN + timedelta(days=1, hours=4)
+    assert submit_time(sh, cid, later).status_code == 200
+    sh.run()
+    assert len(sh.crm.deals) == 1 and sh.crm.deals[0]["starts_at"] == later
+
+
+def test_the_picker_refuses_no_time_or_a_past_time(sh):
+    cid, _ = booking_card(sh)
+    for when in (None, datetime(2020, 1, 1, tzinfo=UTC)):
+        r = submit_time(sh, cid, when)
+        assert r.json()["response_action"] == "errors"
+    sh.run()
+    assert not sh.crm.deals
+
+
+def test_booked_on_the_call_card_asks_for_a_time_and_never_guesses(sh):
+    cid, m, card = first_card(sh)
+    sh.click("approve", m.id, card=card)
+    sh.run()
+    sh.click("call_booked", cid)
+    sh.run()
+    assert sh.get(cid).state is State.BOOKED and not sh.crm.deals
+    text = json.dumps(sh.card("No time yet"))
+    assert '"action_id": "booking_time"' in text and "booking_confirm" not in text
+    submit_time(sh, cid, WHEN)
+    sh.run()
+    assert len(sh.crm.deals) == 1 and sh.crm.deals[0]["starts_at"] == WHEN
+
+
+def test_change_time_after_booking_does_not_move_it_or_make_a_second_one(sh):
+    cid, card = booking_card(sh)
+    sh.click("booking_confirm", f"{cid}|{int(WHEN.timestamp())}", card=card)
+    sh.run()
+    submit_time(sh, cid, WHEN + timedelta(days=2), user=OWNER)
+    sh.run()
+    assert len(sh.crm.deals) == 1 and sh.crm.deals[0]["starts_at"] == WHEN
+    assert any(f"Already booked for Wed Feb 17, 10:00 AM PT by <@{APPROVER}>" in u for u in sh.updates())
