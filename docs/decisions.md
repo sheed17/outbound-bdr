@@ -49,6 +49,7 @@
 - 2026-12-29: The HubSpot adapter lives in `src/bdr/adapters/hubspot.py` (the plan said `crm.py`, which keeps the interface and the fake). Tasks, deals and meetings carry our key in a custom `bdr_ref` field, so a retry after a timeout finds the record instead of making a second. Logged emails have no key; a timeout can log one twice, which is harmless.
 - 2026-12-29: The deal name and close date use the month the deal is created (Pacific), not the meeting's month. Meetings last 30 minutes and are owned by the BDR owner; deals by the account executive owner. A new contact gets `lead_source` from the profile (`Outbound BDR` in the test account).
 - 2026-12-29: HubSpot 429s and 5xx are retried after 1, 2, 4 and 8 seconds, then raised as a service outage (the job waits 30 minutes). HubSpot documents no Retry-After header.
+- 2026-12-29: The Deskpour Proof test account (portal 248585668) has one owner, so it stands in for both the BDR and the AE owner. Custom fields on tasks and meetings work there; meetings keep them in the `meeting` group, tasks in `taskinformation`. No separate task, email or meeting scopes were needed.
 
 ## For later (logged 2026-12-29, not built)
 

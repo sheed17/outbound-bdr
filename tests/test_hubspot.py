@@ -354,6 +354,15 @@ def test_setup_creates_missing_fields_and_the_pipeline_once(hs):
         ("tasks", "bdr_ref"),
         ("meetings", "bdr_ref"),
     } <= made
+    groups = {
+        c.request.url.path.rsplit("/", 1)[1]: json.loads(c.request.content)["groupName"] for c in props.calls
+    }
+    assert groups == {
+        "contacts": "contactinformation",
+        "deals": "dealinformation",
+        "tasks": "taskinformation",
+        "meetings": "meeting",
+    }
     stages = [s["label"] for s in json.loads(pipe.calls[0].request.content)["stages"]]
     assert stages[0] == "Discovery" and "Closed Won" in stages and "Closed Lost" in stages
     assert 'pipeline_id: "pipe-9"' in out and 'discovery_stage_id: "st-1"' in out

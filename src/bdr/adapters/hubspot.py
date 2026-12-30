@@ -59,7 +59,13 @@ FIELDS = [
     ("tasks", "bdr_ref", "BDR reference", "string", "text", None),
     ("meetings", "bdr_ref", "BDR reference", "string", "text", None),
 ]
-GROUPS = {"contacts": "contactinformation", "deals": "dealinformation"}
+# Property groups, as a real test account names them (meetings has no "meetinginformation").
+GROUPS = {
+    "contacts": "contactinformation",
+    "deals": "dealinformation",
+    "tasks": "taskinformation",
+    "meetings": "meeting",
+}
 
 
 class HubSpotRefused(RuntimeError):
@@ -258,7 +264,7 @@ def setup(crm: HubSpotCrm) -> str:
             "label": label,
             "type": kind,
             "fieldType": field,
-            "groupName": GROUPS.get(obj, f"{obj[:-1]}information"),
+            "groupName": GROUPS[obj],
         }
         if options:
             body["options"] = [

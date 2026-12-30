@@ -11,13 +11,14 @@ product_facts:
 sender_name: Rasheed
 sender_domains: [CHANGE_ME.com]
 postal_address: CHANGE_ME   # an address you can really receive mail at, such as a PO box
-hubspot:                    # filled in by `bdr.cli hubspot-setup`
-  portal_id: ""
-  pipeline_id: ""
-  discovery_stage_id: ""
-  bdr_owner_id: ""
-  ae_owner_id: ""
+hubspot:                    # from `bdr.cli hubspot-setup` on the Deskpour Proof developer test account
+  portal_id: "248585668"
+  pipeline_id: "2880434906"   # BDR Proof
+  discovery_stage_id: "4915587820"
+  bdr_owner_id: "108965953"   # the account's only owner, standing in for the BDR and the AE
+  ae_owner_id: "108965953"
   agent_owner_id: ""
+  contact_lead_source: "Outbound BDR"
 approved_customer_names: []   # customers we may name in an email
 do_not_pitch: []            # company names or domains never to contact
 outsourced_employers: [CBRE, JLL, Cushman & Wakefield, ISS, Sodexo, Compass Group, Aramark, Canteen]
