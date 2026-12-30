@@ -18,13 +18,18 @@ MAX_NOTE = 2000
 MAX_MATCHES = 3
 
 
+def _clean(text: str | None) -> str:
+    """Outside text on one line, with no angle brackets, so it can't close or open a <their_words> fence."""
+    return " ".join((text or "").split()).replace("<", "\u2039").replace(">", "\u203a")
+
+
 def _name(c: Contact) -> str:
-    return " ".join(x for x in (c.first_name, c.last_name) if x)
+    return _clean(" ".join(x for x in (c.first_name, c.last_name) if x))
 
 
 def _who(s: Session, c: Contact) -> str:
     co = s.get(Company, c.company_id)
-    return f"{_name(c)}, {co.name}" if co else _name(c)
+    return f"{_name(c)}, {_clean(co.name)}" if co else _name(c)
 
 
 def _local(when: datetime | None) -> str:
@@ -32,8 +37,7 @@ def _local(when: datetime | None) -> str:
 
 
 def _theirs(text: str) -> str:
-    clean = " ".join((text or "").split())[:600]
-    return f"<their_words>{clean}</their_words>"
+    return f"<their_words>{_clean(text)[:600]}</their_words>"
 
 
 def _ids(value: str) -> set[str]:
@@ -110,7 +114,7 @@ def _find(s: Session, query: str) -> tuple[list[Contact], list[Company]]:
 def _story(s: Session, c: Contact) -> list[str]:
     co = s.get(Company, c.company_id)
     lines = [
-        f"## {_name(c)}{f', {c.title}' if c.title else ''} at {co.name} ({c.email})",
+        f"## {_name(c)}{f', {_clean(c.title)}' if c.title else ''} at {_clean(co.name)} ({_clean(c.email)})",
         f"State: {c.state.value}, {c.step} of {c.max_step} emails sent"
         + (f", waiting on a person ({c.open_decision})" if c.open_decision else ""),
         f"Phone: {c.phone or 'none'}. Hears from: {c.sender or 'not chosen yet'}",
@@ -118,7 +122,7 @@ def _story(s: Session, c: Contact) -> list[str]:
     for t in s.scalars(
         select(Trigger).where(Trigger.company_id == co.id).order_by(Trigger.occurred_on.desc())
     ):
-        lines.append(f"Why now: {t.kind.replace('_', ' ')}: {t.summary}")
+        lines.append(f"Why now: {t.kind.replace('_', ' ')}: {_clean(t.summary)}")
     for m in s.scalars(select(Message).where(Message.contact_id == c.id).order_by(Message.id)):
         if m.direction == "in":
             lines.append(
@@ -126,7 +130,7 @@ def _story(s: Session, c: Contact) -> list[str]:
             )
         elif m.status in ("sent", "queued"):
             label = f"email {m.step}" if m.answers_message_id is None else "our reply"
-            body = " ".join((m.body or "").split())[:300]
+            body = _clean(m.body)[:300]
             lines.append(f"- {_local(m.sent_at or m.created_at)} we sent {label}: {body}")
         elif m.status == "draft":
             lines.append(f"- a draft is waiting for approval (made {_local(m.created_at)})")
@@ -154,12 +158,12 @@ def look_up(s: Session, query: str) -> str:
                 contacts.append(c)
                 seen.add(c.id)
     if not contacts:
-        known = ", ".join(co.name for co in companies)
+        known = ", ".join(_clean(co.name) for co in companies)
         return f"{known}: no contacts yet." if known else f"I have no record of {query!r}."
     out = []
     for co in companies:
         notes = s.scalars(select(Note).where(Note.company_id == co.id).order_by(Note.id)).all()
-        out += [f"# {co.name} ({co.domain or 'no domain'}), BDR: {co.bdr or 'none yet'}"]
+        out += [f"# {_clean(co.name)} ({co.domain or 'no domain'}), BDR: {co.bdr or 'none yet'}"]
         out += [f"Note from <@{n.by}>: {_theirs(n.text)}" for n in notes]
     for c in contacts:
         out += _story(s, c) + [""]
@@ -213,7 +217,7 @@ def save_note(sf: sessionmaker[Session], user: str, about: str, text: str) -> st
     with sf.begin() as s:
         contacts, companies = _find(s, about)
         targets = [("contact", c.id, _who(s, c)) for c in contacts] + [
-            ("company", co.id, co.name) for co in companies
+            ("company", co.id, _clean(co.name)) for co in companies
         ]
         if len(targets) != 1:
             if not targets:

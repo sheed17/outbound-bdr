@@ -39,6 +39,10 @@ class Settings(BaseSettings):
     slack_client_id: str = ""
     slack_client_secret: SecretStr = SecretStr("")
     slack_team_id: str = ""  # only members of this workspace may sign in
+    # The only addresses a sign-in may be sent back to: Claude's own. Anything else could be an attacker's.
+    mcp_redirect_uris: str = (
+        "https://claude.ai/api/mcp/auth_callback,https://claude.com/api/mcp/auth_callback"
+    )
 
     hubspot_token: SecretStr = SecretStr("")
     hubspot_portal_id: str = ""

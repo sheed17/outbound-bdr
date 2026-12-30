@@ -106,6 +106,8 @@
 
 - 2026-12-30: ALF's MCP server, first version (relays 011 and 022). Served by the web app at `/mcp` (Streamable HTTP, MCP Python SDK 2.4.1). People sign in with Slack (OpenID Connect, our Slack app, our workspace only); ALF issues its own tokens, stored as hashes, 8-hour access and 30-day rotating refresh, refused for any other server. Six tools: today's activity, look up, who needs a person, pause, resume (admins only, like `/bdr resume`), save a note. Notes are stored in ALF only, not HubSpot yet. Off until PUBLIC_URL, SLACK_CLIENT_ID, SLACK_CLIENT_SECRET and SLACK_TEAM_ID are set.
 
+- 2026-12-30: Review fixes (relays 024 and 025). MCP sign-in only ever returns to `mcp_redirect_uris`, Claude's two callbacks by default, matched exactly. Outside text loses angle brackets and line breaks before it reaches Claude. `booking=auto` books an exact time, or a weekday and clock time within 7 days; the reader leaves `suggested_time` empty for anything looser. A deleted event, or ours at another time, is never a success. Prep notes name a person through `bdrs[].slack_id`. Database sessions are pinned to UTC.
+
 ## Open, for John and Manit later (logged 2026-12-30, relay 021)
 
 - The design blocks companies owned by a rep, but the locked credit rule gives credit to the account's owner. Every BDR was topped up to about 200 owned companies on Dec 22. **Mostly solved (relay 023):** ALF starts on unowned companies (317 graded A or B, 2,109 in all). Working owned but untouched accounts is a later choice for John and Manit.

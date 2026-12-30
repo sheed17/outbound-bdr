@@ -155,3 +155,21 @@ def test_the_fake_behaves_the_same_way():
         f.book(event_id("other"), "a@test.com", AT + timedelta(minutes=10), 30, "t", "d")
     with pytest.raises(CalendarRefused):
         f.book(event_id("x"), "b@test.com", AT + timedelta(days=1), 30, "t", "d")
+
+
+def test_an_event_deleted_since_is_never_reported_as_booked(google):
+    free(google)
+    google.get(f"{API}/calendars/{AE}/events/{EV}").mock(
+        return_value=httpx.Response(200, json={**event(), "status": "cancelled"})
+    )
+    google.post(f"{API}/calendars/{AE}/events").mock(return_value=httpx.Response(409, json={}))
+    with pytest.raises(CalendarRefused, match="deleted"):
+        cal().book(EV, "rsamady2+alf@gmail.com", AT, 30, "t", "d")
+
+
+def test_our_event_at_another_time_is_never_reported_as_this_booking(google):
+    google.get(f"{API}/calendars/{AE}/events/{EV}").mock(
+        return_value=httpx.Response(200, json=event(start=AT + timedelta(days=1)))
+    )
+    with pytest.raises(CalendarRefused, match="already on the calendar"):
+        cal().book(EV, "rsamady2+alf@gmail.com", AT, 30, "t", "d")

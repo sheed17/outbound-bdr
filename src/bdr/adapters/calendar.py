@@ -147,7 +147,7 @@ class GoogleCalendar:
     ) -> Booking:
         _check_attendee(attendee, self.allowed)
         if (ev := self._get(event_id)) is not None and ev.get("status") != "cancelled":
-            return self._booking(ev)  # a retry after a timeout: it was made
+            return self._already_made(ev, starts_at)  # a retry after a timeout: it was made
         span = (starts_at, starts_at + timedelta(minutes=minutes))
         if check_free and not is_free(self.busy(*span), starts_at, minutes):
             raise SlotTaken(f"{starts_at.isoformat()} is no longer free")
@@ -168,7 +168,17 @@ class GoogleCalendar:
         )
         if ev is None:  # 409: the id exists already, so an earlier try made it
             ev = self._get(event_id)
+            if ev is None or ev.get("status") == "cancelled":  # deleted since: it is not on the calendar
+                raise CalendarRefused("this meeting was on the calendar and has been deleted")
+            return self._already_made(ev, starts_at)
         return self._booking(ev)
+
+    def _already_made(self, ev: dict, starts_at: datetime) -> Booking:
+        """Our event from an earlier try. At another time it is a different meeting, never a success."""
+        made = self._booking(ev)
+        if made.starts_at != starts_at:
+            raise CalendarRefused(f"this meeting is already on the calendar at {_ts(made.starts_at)}")
+        return made
 
     def move(self, event_id: str, starts_at, minutes) -> Booking:
         body = {
@@ -206,6 +216,8 @@ class FakeCalendar:
         _check_attendee(attendee, self.allowed)
         if event_id in self.events:
             ev = self.events[event_id]
+            if ev["starts_at"] != starts_at:
+                raise CalendarRefused("this meeting is already on the calendar at another time")
             return Booking(event_id, ev["starts_at"], ev["meet"], "")
         if self.fail_next is not None:
             err, self.fail_next = self.fail_next, None
