@@ -32,6 +32,11 @@ Locally, use `uv run python -m bdr.cli <command>`.
 - Change time after a booking does not move the event yet: move it in Google Calendar and HubSpot by hand.
 - `demo-reset` clears our records of an event but never deletes it from Google Calendar: delete test events there by hand.
 
+## Slack log and team post
+- ALF's channel gets one line per email sent, reply read and booking; open the thread for details.
+- The team post (one per deal, Deskpour only) goes to `TEAM_SLACK_CHANNEL_ID`; empty means off. In live mode ALF never posts there.
+- If a team post is missing after a Slack outage, check the `team_post:` row in `external_refs`; post it by hand rather than deleting the row.
+
 ## ALF in Claude (the MCP server)
 - Connector URL: `https://outbound-bdr-production.up.railway.app/mcp`. People sign in with Slack as themselves.
 - It is off unless PUBLIC_URL, SLACK_CLIENT_ID, SLACK_CLIENT_SECRET and SLACK_TEAM_ID are all set on the web service.
