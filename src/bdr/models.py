@@ -97,6 +97,7 @@ class Message(_Row, Base):
     step: Mapped[int | None] = mapped_column(Integer)
     subject: Mapped[str | None] = mapped_column(Text)
     body: Mapped[str | None] = mapped_column(Text)
+    cc: Mapped[list[str]] = mapped_column(Json, default=list)
     status: Mapped[str] = mapped_column(String(16))
     provider_id: Mapped[str | None] = mapped_column(String(200), unique=True)
     idempotency_key: Mapped[str | None] = mapped_column(String(200))
