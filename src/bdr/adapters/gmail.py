@@ -37,7 +37,8 @@ TOKEN_URL = "https://oauth2.googleapis.com/token"
 SCOPES = ("https://www.googleapis.com/auth/gmail.send", "https://www.googleapis.com/auth/gmail.readonly")
 RETRY_WAITS = (1, 2, 4)  # seconds; reads only, never a send
 BOUNCE_SENDERS = ("mailer-daemon", "postmaster")
-OUR_MESSAGE_ID = re.compile(r"<bdr-[0-9a-f]{32}@[^>\s]+>")
+# Gmail replaces our Message-ID with its own, so a bounce quotes Gmail's; we stored that one once sent.
+QUOTED_MESSAGE_ID = re.compile(r"^\s*Message-ID:\s*(<[^>\s]+>)", re.I | re.M)
 
 
 class GmailRefused(RuntimeError):
@@ -352,7 +353,7 @@ class GmailMailer:
         local = sender.partition("@")[0]
         report = "report-type=delivery-status" in h.get("content-type", "").replace(" ", "").lower()
         if local in BOUNCE_SENDERS or report:
-            ours = OUR_MESSAGE_ID.findall(text)
+            ours = QUOTED_MESSAGE_ID.findall(text)  # the original's headers, quoted in the bounce
             return MailEvent(
                 kind="bounce",
                 thread_ref=msg.get("threadId"),

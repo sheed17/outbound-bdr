@@ -356,7 +356,7 @@ def test_later_polls_use_history_and_fall_back_when_it_expires(google):
 
 
 def test_a_bounce_names_the_thread_and_our_message_id(google):
-    ours = "<bdr-" + "b" * 32 + "@deskpour.work>"
+    ours = "<CADi7h5Da@mail.gmail.com>"  # Gmail's own ID: it replaces ours on send
     dsn = f"Address not found.\n\nMessage-ID: {ours}\nTo: dana@test.com"
     bounce = full(
         "b1",
