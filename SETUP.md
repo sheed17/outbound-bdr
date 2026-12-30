@@ -62,9 +62,11 @@ Two inboxes, `rasheed@deskpour.work` and `rasheed@trydeskpour.work`, in **one** 
 5. A day or so later: **Apps > Google Workspace > Gmail > Authenticate email**. For each domain, generate a 2048-bit key, add the TXT record at Porkbun (host `google._domainkey`), wait until it shows, then click **Start authentication**. Until then mail may land in spam, which is fine for the proof.
 6. Go to [console.cloud.google.com](https://console.cloud.google.com) signed in as `rasheed@deskpour.work`. Create a project `outbound-bdr`, enable the **Gmail API**, and set the OAuth consent screen (Google Auth Platform > Branding / Audience) to **Internal**. Internal apps need no Google review, and their tokens don't expire after 7 days.
 7. **Clients > Create client > Desktop app**, named `outbound-bdr`. Put its client ID and secret on `GMAIL_CLIENT_ID` and `GMAIL_CLIENT_SECRET` in `.env`.
-8. On your laptop, run `uv run python -m bdr.cli gmail-login rasheed@deskpour.work`. A browser opens; sign in as that inbox and allow **send** and **read**. The command writes the token to `.env` as `GMAIL_REFRESH_TOKEN_1` and never prints it. Repeat for `rasheed@trydeskpour.work` (`GMAIL_REFRESH_TOKEN_2`).
+8. On your laptop, run `uv run python -m bdr.cli gmail-login rasheed@deskpour.work`. A browser opens; sign in as that inbox and allow **send** and **read**. The command adds the token to `GMAIL_REFRESH_TOKENS` in `.env` and never prints it. Repeat for `rasheed@trydeskpour.work`.
 9. Run `uv run python -m bdr.cli gmail-check`. It confirms both inboxes answer and are on Deskpour's `sender_domains`.
-10. Copy the four `GMAIL_` values and `GMAIL_TRIAL_ENDS` (the trial's last day, `YYYY-MM-DD`) to the Railway **worker** only.
+10. Copy `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKENS` and `GMAIL_TRIAL_ENDS` (the trial's last day, `YYYY-MM-DD`) to the Railway **worker** only.
+
+To add an inbox later: create the user, add a line under `sending_inboxes` in `companies/demo.yaml`, run step 8 for it, and update `GMAIL_REFRESH_TOKENS` on Railway. No code changes.
 
 If you change either inbox's password, its token stops working: run step 8 again for that inbox. The trial allows 500 emails a day per inbox, far above what the proof sends. Add billing before day 14, or the Workspace is suspended.
 
