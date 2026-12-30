@@ -33,6 +33,19 @@ def engine():
     eng.dispose()
 
 
+class _TrackingFactory(sessionmaker):
+    """A sessionmaker that remembers its sessions, so teardown can close any a test left open."""
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.opened = []
+
+    def __call__(self, **kw):
+        s = super().__call__(**kw)
+        self.opened.append(s)
+        return s
+
+
 @pytest.fixture
 def session_factory(engine):
     from bdr.db import Base
@@ -40,8 +53,12 @@ def session_factory(engine):
     tables = [t.name for t in Base.metadata.sorted_tables]
     if tables:
         with engine.begin() as c:
+            c.execute(text("set local lock_timeout = '5s'"))
             c.execute(text(f"truncate {', '.join(tables)} restart identity cascade"))
-    return sessionmaker(engine, expire_on_commit=False)
+    factory = _TrackingFactory(engine, expire_on_commit=False)
+    yield factory
+    for s in factory.opened:
+        s.close()
 
 
 @pytest.fixture

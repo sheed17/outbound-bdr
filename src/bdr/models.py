@@ -138,6 +138,7 @@ class Job(_Row, Base):
     dedupe_key: Mapped[str | None] = mapped_column(String(200), unique=True)
     locked_until: Mapped[datetime | None] = mapped_column(Utc)
     last_error: Mapped[str | None] = mapped_column(Text)
+    down_since: Mapped[datetime | None] = mapped_column(Utc)  # first ServiceDown of the current outage
 
 
 class Suppression(_Row, Base):
