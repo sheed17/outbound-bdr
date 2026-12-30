@@ -33,6 +33,7 @@ How this system can break and what it must do instead. From a stress test of all
 | 83 | A trigger mentions money ("raised a $40M Series B") | The line never mentions funding or any amount; it retries | P1 T6 |
 | 84 | The trigger is about the reader ("Lena joined as VP of People", sent to Lena) | Speak to them: "Congrats on the new role", never in the third person | P1 T6 |
 | 85 | Bad news, or neutral news like a return-to-office rule | Never "Congrats on" | P1 T6 |
+| 86 | A lease trigger | Say "new space", never "lease" | P1 T6 |
 
 ## Timing and systems
 

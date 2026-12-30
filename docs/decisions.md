@@ -35,4 +35,17 @@
 - 2026-12-29: Rasheed approved, for the proof: John 1a, 1c, 2a, 3a, 4a and Henry 1a, 1b, 2a, 2b, 3a, 3b, 4a. All other versions are deleted. So John has one version of Phases 2 to 4, and a colleague at the same company gets Henry's version of those phases.
 - 2026-12-29: No email ever says it is the last one ("last note", "final email", "one last" and similar are banned phrases), since we may come back later.
 - 2026-12-29: The trigger line has fewer than 12 words and one fact, and cites exactly that trigger fact. It has no numbers, square footage, move-in dates, months, seasons, funding or cost. "Congrats on" only for good-news triggers (new_office, lease_news, new_city, hiring_surge, new_leader, headcount_growth). The writer is told who it is writing to, so news about the reader gets "Congrats on the new role".
-- 2026-12-29: "Saw" or "Noticed" appears at most once in any five first emails in a row. The writer sees the 4 newest openings from any company. With no trigger the line is always "Saw you lead <area> at <Company>.", where the model names only the area, using words from the job title. That fixed line counts toward the limit for later lines but is never blocked by it. OPEN: a model-written "Saw" followed within five emails by a no-trigger contact still makes two.
+- 2026-12-29: With no trigger the line is always "Saw you lead <area> at <Company>.", where the model names only the area, using words from the job title.
+- 2026-12-29: The "Saw"/"Noticed" limit is removed. The only variety rule left: two people at the same company never get the same opener. "Opener" means the trigger line, compared ignoring case and punctuation.
+- 2026-12-29: Lease triggers are described as a "new space"; the trigger line may never say "lease".
+- 2026-12-29: The worker now runs the Claude writer and reader with the approved templates. Slack, HubSpot and Smartlead are still fakes, so nothing leaves the process. The worker refuses to start without ANTHROPIC_API_KEY, so the Railway worker service needs that variable.
+
+## For later (logged 2026-12-29, not built)
+
+- Trigger lines open with few words: mostly "Congrats on", "Heard" and "Saw". Revisit variety once real triggers flow.
+- A line can drift from its fact: "come in three days a week" became "come in every week". Consider a check that the line's claim matches the trigger, or a second model reading it.
+- Two no-trigger colleagues with the same area ("Saw you lead the office at X") must differ, so the second may fail and go to a person. Fine for now; watch how often.
+- Only one approved John version exists for Phases 2 to 4, so a second contact at a company gets Henry's version of those phases.
+- Reply drafts use the subject "Re: <our company>". Use the real thread subject once Smartlead threading is built (Task 9).
+- `evals/run.py` and `evals/samples.py` call the real models and are not in CI. Run them by hand after any prompt change.
+- Railway health is checked only through /health on the web service. The worker has no health endpoint; plan 4 should add a heartbeat.

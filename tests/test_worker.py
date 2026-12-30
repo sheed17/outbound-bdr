@@ -12,7 +12,7 @@ from bdr.states import State
 
 PT = ZoneInfo("America/Los_Angeles")
 NOW = datetime(2027, 2, 9, 10, tzinfo=PT).astimezone(UTC)
-S = Settings(_env_file=None)
+S = Settings(_env_file=None, anthropic_api_key="test-placeholder")  # never used: no model is called
 
 
 def _jobs(session_factory, kind):
@@ -23,6 +23,29 @@ def _jobs(session_factory, kind):
 def test_worker_runs_the_real_workflow_on_fakes(session_factory):
     handlers = worker.build_handlers(session_factory, S, now=NOW)
     assert {"draft", "send", "classify", "follow_up", "nightly_check", "alert"} <= set(handlers)
+
+
+def test_worker_uses_the_claude_writer_and_reader(session_factory, monkeypatch):
+    from bdr.agents.reply_reader import ClaudeReplyReader
+    from bdr.agents.writer import ClaudeWriter
+
+    seen = {}
+    real = worker.Workflow
+
+    def capture(sf, mailer, crm, chat, writer, reader, settings):
+        seen.update(writer=writer, reader=reader)
+        return real(sf, mailer, crm, chat, writer, reader, settings)
+
+    monkeypatch.setattr(worker, "Workflow", capture)
+    worker.build_handlers(session_factory, S, now=NOW)
+    assert isinstance(seen["writer"], ClaudeWriter) and isinstance(seen["reader"], ClaudeReplyReader)
+    assert seen["writer"].settings.writer_model == "claude-opus-5-6"
+    assert {t.id for t in seen["writer"].templates.templates} >= {"john-1a", "john-2a", "john-3a", "john-4a"}
+
+
+def test_worker_refuses_to_start_without_a_model_key(session_factory):
+    with pytest.raises(RuntimeError, match="ANTHROPIC_API_KEY"):
+        worker.build_handlers(session_factory, Settings(_env_file=None, anthropic_api_key=""), now=NOW)
 
 
 def test_nightly_check_is_scheduled_once(session_factory):

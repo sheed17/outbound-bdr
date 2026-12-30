@@ -245,7 +245,7 @@ def test_first_email_is_template_plus_trigger_line():
 
 def test_repeated_colleague_opening_is_retried():
     same = "Saw Northlake is opening a new office on Howard St."
-    llm = StubLlm(line(same), line("Noticed Northlake signed a lease on Howard St."))
+    llm = StubLlm(line(same), line("Noticed Northlake has a new space on Howard St."))
     d = writer(llm).write_first(*people(), PROFILE, avoid_openings=[same])
     assert "Noticed Northlake" in d.body and "same_opening" in llm.calls[1]["user"]
 
@@ -473,11 +473,11 @@ def test_unknown_model_is_priced_conservatively(session_factory):
 # ------------------------------------------------------------------ trigger line rules (2026-12-29 review)
 
 
-def first(llm, *, trigger_kind="new_office", recent=(), title="Office Manager", trigger=True, templates=None):
+def first(llm, *, trigger_kind="new_office", title="Office Manager", trigger=True, templates=None, avoid=()):
     contact, company, trig = people(title=title)
     trig.kind = trigger_kind
     return writer(llm, templates).write_first(
-        contact, company, trig if trigger else None, PROFILE, avoid_openings=[], recent_openings=list(recent)
+        contact, company, trig if trigger else None, PROFILE, avoid_openings=list(avoid)
     )
 
 
@@ -515,25 +515,6 @@ def test_trigger_line_must_cite_exactly_the_trigger():
     assert "one_fact_only" in e.value.problems
 
 
-def test_saw_or_noticed_at_most_once_in_five_emails():
-    llm = StubLlm(
-        line("Noticed Northlake is opening a new office."), line("Heard Northlake is moving to Howard St.")
-    )
-    d = first(
-        llm, recent=["Looks like X is growing.", "Saw Y is moving.", "Heard Z is hiring.", "Big week at W."]
-    )
-    assert "saw_or_noticed" in llm.calls[1]["user"] and "Heard Northlake" in d.body
-    assert "Saw" in llm.calls[0]["user"]  # the model is told up front
-
-
-def test_saw_is_fine_when_the_last_four_did_not_use_it():
-    llm = StubLlm(line())
-    d = first(
-        llm, recent=["Heard X is moving.", "Looks like Y is growing.", "Congrats on Z.", "Big week at W."]
-    )
-    assert "Saw Northlake" in d.body and len(llm.calls) == 1
-
-
 def test_congrats_only_for_good_news():
     llm = StubLlm(*(line("Congrats on bringing everyone back to Howard St.") for _ in range(3)))
     with pytest.raises(DraftFailed) as e:
@@ -557,11 +538,6 @@ def test_no_trigger_area_must_come_from_the_title():
     assert "area_not_in_title" in e.value.problems
 
 
-def test_no_trigger_line_keeps_its_fixed_wording_even_after_a_recent_saw():
-    d = first(StubLlm(RoleArea(area="people")), trigger=False, title="Head of People", recent=["Saw X."])
-    assert "Saw you lead people at Northlake." in d.body
-
-
 def test_no_trigger_and_no_title_goes_to_a_person():
     llm = StubLlm()
     with pytest.raises(DraftFailed) as e:
@@ -574,3 +550,33 @@ def test_writer_knows_who_it_is_writing_to():
     d = first(llm, trigger_kind="new_leader", title="VP of People")
     assert "You are writing to Dana, VP of People." in llm.calls[0]["user"]
     assert "Congrats on the new role." in d.body
+
+
+@pytest.mark.parametrize("text", ["Congrats on the new Howard St. lease.", "Heard Northlake signed a lease."])
+def test_leases_are_called_new_space(text):
+    llm = StubLlm(*(line(text) for _ in range(3)))
+    with pytest.raises(DraftFailed) as e:
+        first(llm, trigger_kind="lease_news")
+    assert "say_new_space" in e.value.problems
+    assert '"new space"' in llm.calls[0]["system"]
+
+
+def test_new_space_wording_passes():
+    d = first(StubLlm(line("Congrats on the new space on Howard St.")), trigger_kind="lease_news")
+    assert "Congrats on the new space on Howard St." in d.body
+
+
+def test_saw_and_noticed_are_unlimited():
+    llm = StubLlm(line("Noticed Northlake is opening a new office."))
+    d = first(llm)
+    assert "Noticed Northlake" in d.body and len(llm.calls) == 1
+    assert "Noticed" not in llm.calls[0]["user"]
+
+
+def test_colleague_opener_match_ignores_case_and_punctuation():
+    taken = "Saw Northlake is opening a new office on Howard St."
+    llm = StubLlm(
+        line("saw northlake is opening a new office on Howard St"), line("Heard Northlake is moving.")
+    )
+    d = first(llm, avoid=[taken])
+    assert "same_opening" in llm.calls[1]["user"] and "Heard Northlake" in d.body
