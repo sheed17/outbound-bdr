@@ -3,7 +3,7 @@
 import logging
 import signal
 import threading
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from slack_sdk import WebClient
 from sqlalchemy.orm import Session, sessionmaker
@@ -53,9 +53,35 @@ def build_handlers(
     crm = HubSpotCrm(settings, company) if settings.hubspot_token.get_secret_value() else FakeCrm()
     gmail = settings.gmail_refresh_tokens.get_secret_value()
     mailer = GmailMailer(settings, company) if gmail else FakeMailer()
-    wf = Workflow(factory, mailer, crm, chat, writer, reader, settings)
+    calendar = calendar_for(settings, company, mailer, chat, now or datetime.now(UTC))
+    wf = Workflow(factory, mailer, crm, chat, writer, reader, settings, calendar=calendar)
     wf.ensure_schedules(now)
     return {**wf.handlers(), **chat_action_handlers(wf, chat)}
+
+
+def calendar_for(settings, company, mailer, chat, now: datetime, client=None):
+    """The account executive's calendar, if its sign-in allows it. Otherwise None: a person sets every
+    meeting time, as before, and Slack says why once at startup."""
+    if not company.account_executive or not hasattr(mailer, "_token"):
+        return None
+    from bdr.adapters.calendar import CalendarRefused, GoogleCalendar
+    from bdr.adapters.mailer import MailRejected
+    from bdr.jobs import ServiceDown
+
+    allowed = settings.allowed_recipient_set if settings.mode == "proof" else None
+    cal = GoogleCalendar(company.account_executive, mailer._token, allowed, client=client)
+    try:
+        cal.busy(now, now + timedelta(hours=1))
+    except (CalendarRefused, MailRejected, ServiceDown) as e:
+        log.warning("calendar booking is off: %s", type(e).__name__)
+        chat.post_alert(
+            f"Calendar booking is off: {company.account_executive}'s calendar can't be read ({e}). "
+            "Meetings are booked by hand. To turn it on, run "
+            f"`bdr.cli gmail-login {company.account_executive}`, allow the calendar, "
+            "then copy the token to Railway."
+        )
+        return None
+    return cal
 
 
 def run_forever(stop: threading.Event, handlers: dict[str, Handler] | None = None) -> None:

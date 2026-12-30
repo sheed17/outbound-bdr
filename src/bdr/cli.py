@@ -110,6 +110,7 @@ def demo_reset(
         )
         refs = or_(
             *(ExternalRef.key.like(f"crm_deal:{c}:%") for c in cids),
+            *(ExternalRef.key.like(f"calendar:{c}:%") for c in cids),
             ExternalRef.key.in_([f"call_task:{t}" for t in tids]),
         )
         plan = [

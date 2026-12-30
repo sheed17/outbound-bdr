@@ -289,6 +289,8 @@ LinkedIn posts are checked at 6:00, 11:00 and 14:00, reading only what is new. `
 
 ### Task 8: Every other source
 
+**High priority within this task: the neighbor tasting (relay 021).** It is live at Brewbird today: on Dec 21 John posted a tasting at 100 Pine Street, listed the other companies in the building with their HubSpot owners, and asked the BDRs to call them that morning. ALF does the same by itself: a tasting is booked, it finds the companies in that building, checks owners and the size cap, and starts outreach (calls first) naming the tasting.
+
 **Files:** Create `src/bdr/radar/sources.yaml`, `src/bdr/radar/registry.py`, one parser per source in `src/bdr/radar/extra/`. Test: `tests/radar/test_registry.py`, one test file per parser with a saved real response.
 
 **Interfaces — Produces:** `active_feeds(settings) -> list[Feed]`; `source_report(since) -> list[SourceStats(name, cost_usd, found, useful, contacted, meetings)]`

@@ -286,6 +286,8 @@ def chat_action_handlers(wf, chat) -> dict:
             result = wf.confirm_booking(cid, when, by)
             if result == "booked":
                 text = f"Booked for {when_text(when)} by <@{by}>. The meeting and deal go to HubSpot."
+                if wf.calendar is not None:
+                    text += " The calendar invite goes out first."
             elif result == "already_booked":
                 who, at = wf.booking_of(cid)
                 text = f"Already booked for {when_text(at)} by {f'<@{who}>' if who else 'someone else'}."

@@ -78,6 +78,18 @@ How this system can break and what it must do instead. From a stress test of all
 | 112 | An action is on `auto` while sending is paused, an address isn't allowed, the inbox is at its cap, or the person opted out | The draft is approved as `auto`, but the send runs every check and waits, stops or is blocked exactly as for a person's click | Autonomy |
 | 113 | On `auto`, a reply asks about price, cost, contract or terms, objects, wants to meet, or was read with under 90% confidence | It is handed to a person as a reply card with the suggested answer; nothing is sent by itself | Autonomy |
 | 114 | `AUTONOMY` has a typo or live mode is started with an `auto` | The process refuses to start and names the problem | Autonomy |
+| 115 | A meeting reply names a time that is free on the account executive's calendar | One reply card with **Send and book**. The click makes the Meet invite first, then sends the reply, then the deal. Nothing happens before the click | Calendar |
+| 116 | The calendar refuses the invite (no permission, bad attendee) after Send and book | Nothing is sent and no deal is made. An urgent alert and a `calendar_failed` decision card go to a person. The prospect was never told anything | Calendar |
+| 117 | The time is taken between the draft and the click | It is checked again right before the insert. Nothing is booked or sent; a new reply offering two free times is drafted, and Slack says why | Calendar |
+| 118 | Google Calendar is down or slow when Send and book runs | Retried as an outage; the reply waits, so no invite is promised without one existing. A retry finds the event by our fixed id instead of making a second | Calendar |
+| 119 | The named time is outside 9 to 5 PT, on a weekend or quiet day, under 3 hours away, or over 30 days away | Never booked by itself. The reply offers two free times instead | Calendar |
+| 120 | The calendar can't be read when drafting a meeting reply | The reply offers the usual two times, unchecked, and Slack says to book by hand | Calendar |
+| 121 | The account executive's sign-in lacks the calendar permission | The worker starts with calendar booking off, posts one alert naming the gmail-login command, and meetings are booked by hand as before | Calendar |
+| 122 | A person books by call or the time picker while a calendar is connected | The invite is made first (even over another event: a person agreed it), then the deal. If the calendar fails, no deal and a person is told | Calendar |
+| 123 | An auto-approved email waits through a long pause | Its date passes, so the send check cancels it and a fresh draft is written. The old email never goes out. While still paused it may be redrafted again each time the date passes | Calendar |
+| 124 | A contact already has a HubSpot owner | ALF never overwrites it. A new contact gets the credited BDR as owner | Calendar |
+| 125 | A meeting is booked while a call task is open | The task is closed here and marked completed in HubSpot | Calendar |
+| 126 | Change time after a booking with a calendar connected | Not built yet: the event is not moved. A person moves it in Google Calendar. Moving the same event (never a second) is in plan 4 Task 3 | Calendar |
 | 99 | Two coworkers are contacted on the same day | Both get the company's inbox, never two different addresses | P1 T9 |
 | 100 | A send times out or Gmail answers 5xx | Search Sent by our Message-ID, then by recipient and subject; one match is sent, none or two go to a person | P1 T9 |
 | 98 | A Gmail refresh token stops working (password change, revoked, 6 months unused) | That inbox stops sending and polling and alerts; the other inbox carries on | P1 T9 |
