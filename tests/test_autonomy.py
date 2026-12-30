@@ -139,3 +139,18 @@ def test_sure_enough_needs_a_safe_kind_high_confidence_and_no_money_talk():
     assert not sure_enough_to_send(read("question", 0.95), "Is there a discount for a year up front?")
     assert not sure_enough_to_send(read("sensitive", 0.99), "Where did you get my email?")
     assert not sure_enough_to_send(None, "Hi")
+
+
+def test_an_auto_approved_email_held_by_a_long_pause_is_redrafted_not_sent(session_factory):
+    h = Harness(session_factory, autonomy="first_email=auto")
+    with h.sf.begin() as s:
+        s.merge(Flag(name="sending_paused", value="true"))
+    cid = h.started()
+    (old,) = h.messages(cid, direction="out")
+    h.advance(days=7)  # paused for a week: the draft's date has passed
+    with h.sf.begin() as s:
+        s.merge(Flag(name="sending_paused", value="false"))
+    h.advance(minutes=16)
+    sent = sent_to(h)
+    assert len(sent) == 1 and sent[0]["message_id"] != old.id
+    assert [m.status for m in h.messages(cid, direction="out")][0] == "cancelled"

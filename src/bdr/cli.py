@@ -110,6 +110,7 @@ def demo_reset(
         )
         refs = or_(
             *(ExternalRef.key.like(f"crm_deal:{c}:%") for c in cids),
+            *(ExternalRef.key.like(f"calendar:{c}:%") for c in cids),
             ExternalRef.key.in_([f"call_task:{t}" for t in tids]),
         )
         plan = [
@@ -258,6 +259,32 @@ def gmail_check(settings: Settings | None = None, http=None) -> str:
     return "\n".join(lines)
 
 
+def radar_fetch(days: int, top: int = 15, feeds=None, today: date | None = None) -> str:
+    """Reads the city feeds and prints what the radar would keep. Stores nothing."""
+    from bdr.radar.feeds import FEEDS
+    from bdr.radar.filter import is_candidate, merge
+
+    today = today or date.today()
+    since, lines, kept = today - timedelta(days=days), [], []
+    for feed in feeds if feeds is not None else [F() for F in FEEDS]:
+        try:
+            signals = feed.fetch(since)
+        except Exception as e:  # one feed down must not hide the others
+            lines.append(f"DOWN  {feed.source}: {e}")
+            continue
+        good = [s for s in signals if is_candidate(s)[0]]
+        kept += good
+        note = f"  SUSPECT: {feed.suspect}" if feed.suspect else ""
+        lines.append(f"{feed.source}: {len(signals)} records, {len(good)} kept{note}")
+    found = merge(kept)
+    lines.append(f"{len(found)} possible new offices since {since}. Best first:")
+    for c in found[:top]:
+        cost = max((s.cost or 0 for s in c.signals), default=0)
+        money = f", ${cost:,}" if cost else ""
+        lines.append(f"  {c.score}  {c.company_name or 'tenant unknown'}, {c.address}, {c.city}{money}")
+    return "\n".join(lines)
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="bdr")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -274,6 +301,11 @@ def main(argv: list[str] | None = None) -> None:
     )
     g.add_argument("inbox")
     sub.add_parser("gmail-check", help="check that every sending inbox signs in and is on our domains")
+    rf = sub.add_parser(
+        "radar-fetch", help="read the city feeds and list possible new offices; stores nothing"
+    )
+    rf.add_argument("--days", type=int, default=14)
+    rf.add_argument("--top", type=int, default=15)
     args = parser.parse_args(argv)
     if args.command == "demo":
         print(demo(args.email))
@@ -284,6 +316,8 @@ def main(argv: list[str] | None = None) -> None:
         print(report)
         if not ok:
             sys.exit(1)
+    elif args.command == "radar-fetch":
+        print(radar_fetch(args.days, args.top))
     elif args.command == "hubspot-setup":
         print(hubspot_setup())
     elif args.command == "gmail-login":
@@ -291,9 +325,10 @@ def main(argv: list[str] | None = None) -> None:
         from bdr.gmail_login import login
 
         settings = get_settings()
-        if load_company(settings.company).inbox(args.inbox) is None:
+        company = load_company(settings.company)
+        if company.inbox(args.inbox) is None:
             sys.exit(f"{args.inbox} is not under sending_inboxes in companies/{settings.company}.yaml.")
-        print(login(settings, args.inbox))
+        print(login(settings, args.inbox, account_executive=company.account_executive))
     elif args.command == "gmail-check":
         from bdr.adapters.gmail import GmailRefused
 

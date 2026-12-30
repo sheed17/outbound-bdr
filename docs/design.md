@@ -24,7 +24,7 @@ These figures come from the BDR Manager bot’s read of HubSpot, Slack and Drive
 | Office and workplace managers book most | 147 of 400 booked contacts, against 6 of 300 contacted with no deal | They rank first, ahead of executive assistants (23 of 400) |
 | Bigger offices book | Median 59 in-office employees for booked accounts, 31 for dead ones | Office size feeds the priority score |
 | Tasting the coffee sells it | Tried it before 12 of 28 annotated wins and 55 of 86 annotated open deals | Tastings are the second offer and the answer to a soft no |
-| Email opens are noise | 95 of 99 open-triggered tasks in one week were never started | Opens trigger nothing |
+| Opens matter, but not as pings | Opened emails book at 9.5% against 1.5%, yet reps ignored 95 of 99 open-triggered tasks in one week (relay 023) | Opens raise the company's priority score and never ping anyone. No tracking pixel in cold email unless a plan decides it is worth it |
 | Lost deals are a warm pool | 173 of 191 closed-lost deals were lost for revivable reasons; 101 closed more than 90 days ago | First live audience |
 | Opt-outs by reply are missed | 4 people asked to be removed by reply; no contact in the 90-day sequence group is flagged opted out | Automatic suppression from day one |
 | HubSpot fields are mostly blank | Work status blank on 92.8% of companies, in-office headcount on 90.0%, email verification on 99.2% of contacts | Enrichment and email verification run before any send |

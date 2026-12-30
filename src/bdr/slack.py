@@ -76,6 +76,12 @@ def build_bolt_app(settings: Settings, session_factory: sessionmaker[Session], c
     for action_id in MESSAGE_BUTTONS + CONTACT_BUTTONS:
         bolt.action(action_id)(clicked(action_id))
 
+    @bolt.action(
+        "open_deal"
+    )  # a link button on the team post: the browser opens it; Slack still wants an ack
+    def on_open_deal(ack):
+        ack()
+
     @bolt.action("edit")
     def on_edit(ack, body, action):
         ack()
@@ -286,6 +292,8 @@ def chat_action_handlers(wf, chat) -> dict:
             result = wf.confirm_booking(cid, when, by)
             if result == "booked":
                 text = f"Booked for {when_text(when)} by <@{by}>. The meeting and deal go to HubSpot."
+                if wf.calendar is not None:
+                    text += " The calendar invite goes out first."
             elif result == "already_booked":
                 who, at = wf.booking_of(cid)
                 text = f"Already booked for {when_text(at)} by {f'<@{who}>' if who else 'someone else'}."

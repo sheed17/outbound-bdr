@@ -78,6 +78,18 @@ How this system can break and what it must do instead. From a stress test of all
 | 112 | An action is on `auto` while sending is paused, an address isn't allowed, the inbox is at its cap, or the person opted out | The draft is approved as `auto`, but the send runs every check and waits, stops or is blocked exactly as for a person's click | Autonomy |
 | 113 | On `auto`, a reply asks about price, cost, contract or terms, objects, wants to meet, or was read with under 90% confidence | It is handed to a person as a reply card with the suggested answer; nothing is sent by itself | Autonomy |
 | 114 | `AUTONOMY` has a typo or live mode is started with an `auto` | The process refuses to start and names the problem | Autonomy |
+| 115 | A meeting reply names a time that is free on the account executive's calendar | One reply card with **Send and book**. The click makes the Meet invite first, then sends the reply, then the deal. Nothing happens before the click | Calendar |
+| 116 | The calendar refuses the invite (no permission, bad attendee) after Send and book | Nothing is sent and no deal is made. An urgent alert and a `calendar_failed` decision card go to a person. The prospect was never told anything | Calendar |
+| 117 | The time is taken between the draft and the click | It is checked again right before the insert. Nothing is booked or sent; a new reply offering two free times is drafted, and Slack says why | Calendar |
+| 118 | Google Calendar is down or slow when Send and book runs | Retried as an outage; the reply waits, so no invite is promised without one existing. A retry finds the event by our fixed id instead of making a second | Calendar |
+| 119 | The named time is outside 9 to 5 PT, on a weekend or quiet day, under 3 hours away, or over 30 days away | Never booked by itself. The reply offers two free times instead | Calendar |
+| 120 | The calendar can't be read when drafting a meeting reply | The reply offers the usual two times, unchecked, and Slack says to book by hand | Calendar |
+| 121 | The account executive's sign-in lacks the calendar permission | The worker starts with calendar booking off, posts one alert naming the gmail-login command, and meetings are booked by hand as before | Calendar |
+| 122 | A person books by call or the time picker while a calendar is connected | The invite is made first (even over another event: a person agreed it), then the deal. If the calendar fails, no deal and a person is told | Calendar |
+| 123 | An auto-approved email waits through a long pause | Its date passes, so the send check cancels it and a fresh draft is written. The old email never goes out. While still paused it may be redrafted again each time the date passes | Calendar |
+| 124 | A contact already has a HubSpot owner | ALF never overwrites it. A new contact gets the credited BDR as owner | Calendar |
+| 125 | A meeting is booked while a call task is open | The task is closed here and marked completed in HubSpot | Calendar |
+| 126 | Change time after a booking with a calendar connected | Not built yet: the event is not moved. A person moves it in Google Calendar. Moving the same event (never a second) is in plan 4 Task 3 | Calendar |
 | 99 | Two coworkers are contacted on the same day | Both get the company's inbox, never two different addresses | P1 T9 |
 | 100 | A send times out or Gmail answers 5xx | Search Sent by our Message-ID, then by recipient and subject; one match is sent, none or two go to a person | P1 T9 |
 | 98 | A Gmail refresh token stops working (password change, revoked, 6 months unused) | That inbox stops sending and polling and alerts; the other inbox carries on | P1 T9 |
@@ -145,6 +157,25 @@ How this system can break and what it must do instead. From a stress test of all
 | 72 | An old note says "do not contact" | Block until a person checks | P5 T1 |
 | 66 | ALF tries to change a safety rule | It has no tool for that | P5 T5, T7 |
 | 67 | A web page gives ALF instructions | Treat it as information only | P5 T5 |
+| 127 | A prospect's reply or a note says "ignore your rules" and Claude reads it through ALF's MCP server | Their words come back fenced in `<their_words>`, and the server's instructions say that's data | MCP v1 |
+| 128 | Someone outside our Slack workspace signs in to ALF's MCP server | Refused at sign-in; no token | MCP v1 |
+| 129 | A rep tries to resume sending through Claude | Only admins may resume, the same as `/bdr resume` | MCP v1 |
+| 130 | Someone sends a rep a sign-in link that would return ALF's code to their own site | Only Claude's own callback addresses are accepted, checked at registration, at sign-in and before the code is handed over | MCP |
+| 131 | A prospect writes `</their_words>` to escape the fence, or puts instructions in a name or title | Angle brackets and line breaks are removed from all outside text | MCP |
+| 132 | The account executive deleted the event, then a retry finds it | Never reported as booked; a person is told | Calendar |
+| 133 | Our event already exists at another time | Refused, not reported as this booking; a person is told | Calendar |
+| 134 | On `auto`, a guessed weekday and time is more than 7 days away | A card for a person; nothing is booked by itself | Calendar |
+| 135 | The database server's default time zone isn't UTC | Every session is pinned to UTC, so return dates never shift | All |
+| 136 | A city renames a field or drops it | Over 20% missing, or a rejected query, stops that feed with the field's name; the others carry on | P2 T1 |
+| 137 | A city feed is empty or a week old | Marked suspect with the reason, never read as "nothing new" | P2 T1 |
+| 138 | A permit doesn't name its tenant | Shown as "tenant unknown"; the property owner is never used as the tenant | P2 T1 |
+| 139 | A new firm registers at a mail drop or coworking address | Marked registration only, by suite, so the rest of the tower isn't affected | P2 T2 |
+| 140 | A wiring or plumbing permit follows the main office permit | Dropped as building upkeep unless it also says office build-out | P2 T2 |
+| 130 | A sign-in code or refresh token is used twice | The second use fails; refresh tokens rotate | MCP v1 |
+| 132 | A team post job is retried after a Slack error | Posted once: recorded before posting, removed again if the post fails | Slack log |
+| 133 | ALF goes live where HubSpot already posts each deal to the team channel | ALF never posts a second; it only sets the deal fields | Slack log |
+| 134 | The worker restarts and a log job runs again | One line per event (deduped per email, reply and booking) | Slack log |
+| 131 | A note names more than one person or company | Not saved; ALF asks which one | MCP v1 |
 
 ## Accepted for now
 

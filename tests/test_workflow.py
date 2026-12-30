@@ -4,6 +4,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from sqlalchemy import select
 
+from bdr.adapters.calendar import FakeCalendar
 from bdr.adapters.chat import FakeChat
 from bdr.adapters.crm import FakeCrm
 from bdr.adapters.mailer import FakeMailer, InboundEmail, MailEvent
@@ -30,13 +31,14 @@ class Clock:
 
 
 class Harness:
-    def __init__(self, session_factory, **settings):
+    def __init__(self, session_factory, calendar=False, **settings):
         self.sf = session_factory
         self.clock = Clock(START)
         self.mailer, self.crm, self.chat = FakeMailer(), FakeCrm(), FakeChat()
         self.writer, self.reader = FakeWriter(), FakeReader()
         settings.setdefault("allowed_recipients", ",".join(TEST_INBOXES))
         self.settings = Settings(_env_file=None, **settings)
+        self.calendar = FakeCalendar(allowed=self.settings.allowed_recipient_set) if calendar else None
         self.wf = Workflow(
             session_factory,
             self.mailer,
@@ -46,6 +48,7 @@ class Harness:
             self.reader,
             self.settings,
             clock=self.clock,
+            calendar=self.calendar,
         )
         self._n = 0
 

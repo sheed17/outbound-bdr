@@ -26,6 +26,8 @@ class Chat(Protocol):
         self, contact, reason: str, text: str
     ) -> None: ...  # Interested, Not now, Stop, ...
     def post_alert(self, text: str) -> None: ...
+    def post_log(self, line: str, details: str = "") -> None: ...
+    def post_team(self, text: str, blocks: list[dict]) -> None: ...
     def finish_card(self, channel: str, ts: str, text: str, blocks: list | None = None) -> None: ...
     def tell(self, user: str, text: str) -> None: ...
 
@@ -41,6 +43,8 @@ class FakeChat:
         self.told: list[tuple[str, str]] = []
         self.in_thread: list[tuple[str, str, str]] = []
         self.calls_in_thread: list[int] = []
+        self.logs: list[tuple[str, str]] = []
+        self.team: list[tuple[str, list[dict]]] = []
 
     def post_approval(self, message, contact, trigger, thread=(), company_name="", call=None) -> None:
         self.approvals.append(message.id)
@@ -61,6 +65,12 @@ class FakeChat:
 
     def post_alert(self, text) -> None:
         self.alerts.append(text)
+
+    def post_log(self, line, details="") -> None:
+        self.logs.append((line, details))
+
+    def post_team(self, text, blocks) -> None:
+        self.team.append((text, blocks))
 
     def finish_card(self, channel, ts, text, blocks=None) -> None:
         self.finished.append((channel, ts, text))
@@ -174,6 +184,26 @@ def when_text(starts_at: datetime) -> str:
     return starts_at.astimezone(PT).strftime("%a %b %d, %-I:%M %p PT")
 
 
+def team_post_blocks(headline: str, bdr: str, ae: str, company: str, deal_url: str) -> list[dict]:
+    """The team channel's short layout (relay 019): headline, BDR, AE, company, one button. No email text."""
+    fields = [("BDR", bdr), ("AE", ae), ("Company", company)]
+    return [
+        md(f"*{headline}*"),
+        {"type": "section", "fields": [{"type": "mrkdwn", "text": f"*{k}:* {v}"} for k, v in fields]},
+        {
+            "type": "actions",
+            "elements": [
+                {
+                    "type": "button",
+                    "text": {"type": "plain_text", "text": "Open the deal"},
+                    "action_id": "open_deal",
+                    "url": deal_url,
+                }
+            ],
+        },
+    ]
+
+
 def booking_blocks(contact, starts_at: datetime | None, their_words: str) -> list[dict]:
     """With a time: Confirm or Change time. Without one: only Set the time. Nothing is ever guessed."""
     head = f"*Meeting with* {_who(contact)} ({esc(contact.email)})"
@@ -268,20 +298,29 @@ def reply_blocks(message, contact, thread, company_name: str = "", company=None)
     name = esc(" ".join(x for x in (contact.first_name, contact.last_name) if x))
     role = ", ".join(esc(x) for x in (contact.title, company_name) if x)
     head = f"*{name}* · {role} ({esc(contact.email)})" if role else f"*{name}* ({esc(contact.email)})"
+    book_at = getattr(message, "book_at", None)
     buttons = [
-        button("Send", "approve", message.id, "primary"),
+        button("Send and book" if book_at else "Send", "approve", message.id, "primary"),
         button("Edit", "edit", message.id),
     ]
-    if read.get("category") == "meeting":
+    if book_at:  # free on the calendar: one click makes the invite, sends this, then makes the deal
+        buttons.append(button("Change time", "booking_time", f"{contact.id}|{int(book_at.timestamp())}"))
+    elif read.get("category") == "meeting":
         buttons.append(button("Set the time", "booking_time", _picker_value(contact, read)))
     buttons += [
         button("I'll handle it", "handle_myself", message.id),
         button("Stop", "stop_contact", contact.id, "danger"),
     ]
+    free = (
+        [md(f"📅 *Free on the calendar:* {when_text(book_at)}. Send and book makes the invite first.")]
+        if book_at
+        else []
+    )
     return [
         md(head),
         md(_kind_line(read)),
         plain(f"\u201c{_their_words(theirs.body if theirs else '', company)}\u201d"),
+        *free,
         note("*Suggested answer*"),
         plain(message.body or ""),
         actions(*buttons),
@@ -369,6 +408,17 @@ class SlackChat:
 
     def post_alert(self, text) -> None:
         self._post(text, [plain(text)])
+
+    def post_log(self, line, details="") -> None:
+        """One line per event in ALF's channel; the details go in its thread."""
+        sent = self._post(line, [plain(line)])
+        if details:
+            self._post(details, [plain(details)], thread_ts=sent["ts"])
+
+    def post_team(self, text, blocks) -> None:
+        self.client.chat_postMessage(
+            channel=self.settings.team_slack_channel_id, text=_cut(text, 300), blocks=blocks
+        )
 
     def finish_card(self, channel, ts, text, blocks=None) -> None:
         """Replaces the buttons with what happened, keeping the rest of the card when we have it."""

@@ -62,7 +62,7 @@ Two inboxes, `rasheed@deskpour.work` and `rasheed@trydeskpour.work`, in **one** 
 5. A day or so later: **Apps > Google Workspace > Gmail > Authenticate email**. For each domain, generate a 2048-bit key, add the TXT record at Porkbun (host `google._domainkey`), wait until it shows, then click **Start authentication**. Until then mail may land in spam, which is fine for the proof.
 6. Go to [console.cloud.google.com](https://console.cloud.google.com) signed in as `rasheed@deskpour.work`. Create a project `outbound-bdr`, enable the **Gmail API**, and set the OAuth consent screen (Google Auth Platform > Branding / Audience) to **Internal**. Internal apps need no Google review, and their tokens don't expire after 7 days.
 7. **Clients > Create client > Desktop app**, named `outbound-bdr`. Put its client ID and secret on `GMAIL_CLIENT_ID` and `GMAIL_CLIENT_SECRET` in `.env`.
-8. On your laptop, run `uv run python -m bdr.cli gmail-login rasheed@deskpour.work`. A browser opens; sign in as that inbox and allow **send** and **read**. The command adds the token to `GMAIL_REFRESH_TOKENS` in `.env` and never prints it. Repeat for `rasheed@trydeskpour.work`.
+8. On your laptop, run `uv run python -m bdr.cli gmail-login rasheed@deskpour.work`. A browser opens; sign in as that inbox and allow **send** and **read**. The command adds the token to `GMAIL_REFRESH_TOKENS` in `.env` and never prints it. Repeat for `rasheed@trydeskpour.work`. That one is the account executive (`account_executive` in `companies/demo.yaml`), so the same command also asks for its **calendar**; allow all three. Signing it in again later replaces its token: copy the new `GMAIL_REFRESH_TOKENS` to Railway (step 10).
 9. Run `uv run python -m bdr.cli gmail-check`. It confirms both inboxes answer and are on Deskpour's `sender_domains`.
 10. Copy `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKENS` and `GMAIL_TRIAL_ENDS` (the trial's last day, `YYYY-MM-DD`) to the Railway **worker** only.
     Don't copy `GMAIL_REFRESH_TOKENS` out of `.env` by hand: the quotes and backslashes break it. This reads `.env`, checks the value is valid JSON and puts it on the clipboard without printing it:
@@ -71,6 +71,12 @@ Two inboxes, `rasheed@deskpour.work` and `rasheed@trydeskpour.work`, in **one** 
 To add an inbox later: create the user, add a line under `sending_inboxes` in `companies/demo.yaml`, run step 8 for it, and update `GMAIL_REFRESH_TOKENS` on Railway. No code changes.
 
 If you change either inbox's password, its token stops working: run step 8 again for that inbox. The trial allows 500 emails a day per inbox, far above what the proof sends. Add billing before day 14, or the Workspace is suspended.
+
+## ALF in Claude (MCP server, optional)
+
+1. In the Slack app's settings (api.slack.com/apps, the same app): **OAuth & Permissions → Redirect URLs**, add `https://outbound-bdr-production.up.railway.app/slack/oauth/callback`.
+2. From **Basic Information**, copy the Client ID and Client Secret into Railway's web service as `SLACK_CLIENT_ID` and `SLACK_CLIENT_SECRET` yourself (never paste them in chat). Set `SLACK_TEAM_ID` to the workspace id (starts with T) and `PUBLIC_URL` to the Railway web URL.
+3. In Claude: **Settings → Connectors → Add custom connector**, URL `https://outbound-bdr-production.up.railway.app/mcp`, and sign in with Slack.
 
 ## First prompt
 

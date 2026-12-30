@@ -1,7 +1,19 @@
 """The CRM interface and an in-memory fake. The real one is `bdr.adapters.hubspot.HubSpotCrm`."""
 
 import itertools
+from dataclasses import dataclass
 from typing import Protocol
+
+
+@dataclass(frozen=True)
+class Credit:
+    """Who gets credit for a deal ALF books (locked 2026-12-30). `bdr` is always a person; ALF's own part
+    is recorded separately, and deal_source stays BDR."""
+
+    bdr: str  # the value of the deal's `bdr` field
+    bdr_owner_id: str = ""
+    alf_sourced: bool = True
+    trigger: str = ""  # what started it, e.g. "new_office: Northlake is opening on Howard St."
 
 
 class Crm(Protocol):
@@ -12,8 +24,10 @@ class Crm(Protocol):
     ) -> str: ...
     def find_call_task(self, key: str) -> str | None: ...  # so a retry after a timeout never makes a second
     def create_deal_and_meeting(
-        self, contact, company, starts_at, notes: str, key: str | None = None
-    ) -> str: ...
+        self, contact, company, starts_at, notes: str, key: str | None = None, credit: Credit | None = None
+    ) -> str: ...  # credit is set in the same call that creates the deal: #bell posts within seconds
+    def complete_call_task(self, task_id: str) -> None: ...
+    def link_company(self, contact_hs_id: str, company) -> str: ...  # finds or makes it; primary link
 
 
 class FakeCrm:
@@ -22,6 +36,7 @@ class FakeCrm:
         self.emails: list[int] = []
         self.tasks: dict[str, dict] = {}
         self.deals: list[dict] = []
+        self.completed: list[str] = []
         self.timeout_after_create = False  # the task is made, then the call times out
         self._ids = itertools.count(1)
 
@@ -48,9 +63,23 @@ class FakeCrm:
     def find_call_task(self, key: str) -> str | None:
         return next((tid for tid, t in self.tasks.items() if t["key"] == key), None)
 
-    def create_deal_and_meeting(self, contact, company, starts_at, notes, key=None) -> str:
+    def create_deal_and_meeting(self, contact, company, starts_at, notes, key=None, credit=None) -> str:
         did = f"hs-deal-{next(self._ids)}"
         self.deals.append(
-            {"id": did, "email": contact.email, "company": company.name, "starts_at": starts_at}
+            {
+                "id": did,
+                "email": contact.email,
+                "company": company.name,
+                "starts_at": starts_at,
+                "notes": notes,
+                "credit": credit,
+            }
         )
         return did
+
+    def complete_call_task(self, task_id: str) -> None:
+        self.completed.append(task_id)
+
+    def link_company(self, contact_hs_id: str, company) -> str:
+        self.companies = getattr(self, "companies", {})
+        return self.companies.setdefault(company.name, f"hs-company-{next(self._ids)}")

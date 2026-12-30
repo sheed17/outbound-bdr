@@ -41,7 +41,7 @@ class ReplyRead(BaseModel):
     guests: list[str] = []
     resume_on: date | None = None
     chosen_time: datetime | None = None  # exact times only
-    suggested_time: datetime | None = None  # a best reading of a vague time; only prefills a picker
+    suggested_time: datetime | None = None  # a weekday and time: prefills a picker, or books
     referred_name: str | None = None
     referred_email: str | None = None
     whole_company: bool = False  # "don't contact anyone here"
@@ -109,8 +109,8 @@ Only when they give a date or month; for a month alone, use its first day.
 - chosen_time: only an exact date and time they picked, as an ISO datetime with offset. Never a vague time.
 - suggested_time: when they propose a day and a time without an exact date or time zone ("Tuesday at \
 10am"), your best reading of it: the next such day after today, at that time, in their timezone if known, \
-otherwise America/Los_Angeles, as an ISO datetime with offset. A person checks it before anything is \
-booked. Leave it empty if they gave no day and time.
+otherwise America/Los_Angeles, as an ISO datetime with offset. A meeting may be booked on it, so leave \
+it empty unless they gave both a day and a clock time: never for "Tuesday afternoon" or "next week".
 - referred_name, referred_email: the person they point us to, or an out-of-office backup.
 - whole_company: true only if they ask that nobody at their company be contacted.
 

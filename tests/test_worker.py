@@ -32,9 +32,9 @@ def test_worker_uses_the_claude_writer_and_reader(session_factory, monkeypatch):
     seen = {}
     real = worker.Workflow
 
-    def capture(sf, mailer, crm, chat, writer, reader, settings):
+    def capture(sf, mailer, crm, chat, writer, reader, settings, **kw):
         seen.update(writer=writer, reader=reader)
-        return real(sf, mailer, crm, chat, writer, reader, settings)
+        return real(sf, mailer, crm, chat, writer, reader, settings, **kw)
 
     monkeypatch.setattr(worker, "Workflow", capture)
     worker.build_handlers(session_factory, S, now=NOW)
@@ -86,9 +86,9 @@ def test_worker_posts_to_slack_when_a_bot_token_is_set(session_factory, monkeypa
     seen = {}
     real = worker.Workflow
 
-    def capture(sf, mailer, crm, chat, writer, reader, settings):
+    def capture(sf, mailer, crm, chat, writer, reader, settings, **kw):
         seen["chat"] = chat
-        return real(sf, mailer, crm, chat, writer, reader, settings)
+        return real(sf, mailer, crm, chat, writer, reader, settings, **kw)
 
     monkeypatch.setattr(worker, "Workflow", capture)
     s = Settings(_env_file=None, anthropic_api_key="test-placeholder", slack_bot_token="xoxb-test")
@@ -106,3 +106,24 @@ def test_worker_refuses_to_start_on_a_wrong_hubspot_account(session_factory):
         mock.get("/account-info/2026-09/details").respond(json={"portalId": 1, "accountType": "STANDARD"})
         with pytest.raises(HubSpotRefused):
             worker.build_handlers(session_factory, s, now=NOW)
+
+
+def test_the_calendar_is_used_only_when_the_account_executives_sign_in_allows_it():
+    import httpx
+    import respx
+
+    from bdr.adapters.calendar import API, GoogleCalendar
+    from bdr.adapters.chat import FakeChat
+    from bdr.company import load_company
+
+    company, chat = load_company("demo"), FakeChat()
+    mailer = type("Gmail", (), {"_token": lambda self, inbox: "access"})()
+    with respx.mock() as mock:
+        mock.post(f"{API}/freeBusy").respond(json={"calendars": {company.account_executive: {"busy": []}}})
+        cal = worker.calendar_for(S, company, mailer, chat, NOW, client=httpx.Client())
+    assert isinstance(cal, GoogleCalendar) and not chat.alerts
+    with respx.mock() as mock:
+        mock.post(f"{API}/freeBusy").respond(403, json={"error": {"message": "insufficient scopes"}})
+        assert worker.calendar_for(S, company, mailer, chat, NOW, client=httpx.Client()) is None
+    assert "gmail-login rasheed@trydeskpour.work" in chat.alerts[0]
+    assert worker.calendar_for(S, company, object(), chat, NOW) is None  # the fake mailer: no calendar

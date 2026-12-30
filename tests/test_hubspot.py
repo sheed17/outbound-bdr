@@ -58,6 +58,7 @@ def hs():
         mock.get("/account-info/2026-09/details").respond(
             json={"portalId": int(PORTAL), "accountType": "DEVELOPER_TEST", "timeZone": "US/Eastern"}
         )
+        mock.get(url__regex=r".*/contacts/[^/?]+%40[^/?]+(\?.*)?$", name="contact_owner").respond(404)
         yield mock
 
 
@@ -422,3 +423,87 @@ def test_setup_keeps_existing_fields_and_pipeline(hs):
     hs.get("/crm/owners/2026-09").respond(json={"results": []})
     out = setup(crm())
     assert not props.called and not pipe.called and 'pipeline_id: "pipe-9"' in out
+
+
+# ------------------------------------------------------------------ credit, owner, company, tasks (016, 017)
+
+
+def test_the_deal_is_created_with_the_bdr_and_alfs_part_in_the_same_call(hs):
+    from bdr.adapters.crm import Credit
+
+    hs.post(url__regex=r".*/search$").respond(json={"total": 0, "results": []})
+    deals = hs.post("/crm/objects/2026-09/deals").respond(json={"id": "deal-1"})
+    hs.post("/crm/objects/2026-09/meetings").respond(json={"id": "meet-1"})
+    co = SimpleNamespace(**{**vars(COMPANY), "hubspot_id": "co-9"})
+    credit = Credit(bdr="Rasheed Samady", bdr_owner_id="own-bdr", trigger="new_office: opening on Howard St.")
+    crm().create_deal_and_meeting(
+        contact(), co, datetime(2027, 2, 17, 18, tzinfo=UTC), "n", key="k", credit=credit
+    )
+    body = json.loads(deals.calls[0].request.content)
+    p = body["properties"]
+    assert (p["bdr"], p["alf_sourced"], p["alf_trigger"]) == (
+        "Rasheed Samady",
+        "true",
+        "new_office: opening on Howard St.",
+    )
+    assert p["deal_source"] == "BDR" and "amount" not in p  # HubSpot works out the amount itself
+    kinds = {(a["to"]["id"], a["types"][0]["associationTypeId"]) for a in body["associations"]}
+    assert kinds == {("hs-7", 3), ("co-9", 5)}  # the contact, and the company as primary
+
+
+def test_a_new_contact_gets_the_bdr_as_owner(hs):
+    route = hs.post("/crm/objects/2026-09/contacts/batch/upsert").respond(json={"results": [{"id": "hs-55"}]})
+    crm().upsert_contact(contact(), COMPANY)
+    (inp,) = json.loads(route.calls[0].request.content)["inputs"]
+    assert inp["properties"]["hubspot_owner_id"] == "own-bdr"
+
+
+def test_a_contact_someone_already_owns_keeps_its_owner(hs):
+    hs.routes["contact_owner"].respond(json={"id": "hs-55", "properties": {"hubspot_owner_id": "own-henry"}})
+    route = hs.post("/crm/objects/2026-09/contacts/batch/upsert").respond(json={"results": [{"id": "hs-55"}]})
+    crm().upsert_contact(contact(), COMPANY)
+    (inp,) = json.loads(route.calls[0].request.content)["inputs"]
+    assert "hubspot_owner_id" not in inp["properties"]
+
+
+def test_the_contact_is_linked_to_its_company_as_primary(hs):
+    hs.post("/crm/objects/2026-09/companies/search").respond(json={"total": 0, "results": []})
+    made = hs.post("/crm/objects/2026-09/companies").respond(json={"id": "co-9"})
+    link = hs.put("/crm/objects/2026-09/contacts/hs-7/associations/companies/co-9").respond(json={})
+    assert crm().link_company("hs-7", COMPANY) == "co-9"
+    p = json.loads(made.calls[0].request.content)["properties"]
+    assert (p["name"], p["domain"], p["city"], p["hubspot_owner_id"]) == (
+        "Northlake",
+        "northlake.test",
+        "San Francisco",
+        "own-bdr",
+    )
+    assert json.loads(link.calls[0].request.content) == [
+        {"associationCategory": "HUBSPOT_DEFINED", "associationTypeId": 1}
+    ]
+
+
+def test_an_existing_company_is_found_by_domain_not_made_again(hs):
+    hs.post("/crm/objects/2026-09/companies/search").respond(json={"total": 1, "results": [{"id": "co-1"}]})
+    made = hs.post("/crm/objects/2026-09/companies")
+    hs.put("/crm/objects/2026-09/contacts/hs-7/associations/companies/co-1").respond(json={})
+    assert crm().link_company("hs-7", COMPANY) == "co-1" and not made.called
+
+
+def test_a_booked_call_task_is_marked_completed(hs):
+    route = hs.patch("/crm/objects/2026-09/tasks/task-1").respond(json={"id": "task-1"})
+    crm().complete_call_task("task-1")
+    assert json.loads(route.calls[0].request.content) == {"properties": {"hs_task_status": "COMPLETED"}}
+
+
+def test_setup_makes_the_credit_fields_with_the_bdrs_as_choices(hs):
+    hs.get(url__regex=r".*/crm/properties/2026-09/\w+/\w+$").respond(404)
+    props = hs.post(url__regex=r".*/crm/properties/2026-09/\w+$").respond(json={"name": "x"})
+    hs.get("/crm/pipelines/2026-09/deals").respond(
+        json={"results": [{"id": "p", "label": "BDR Proof", "stages": [{"id": "s", "label": "Discovery"}]}]}
+    )
+    hs.get("/crm/owners/2026-09").respond(json={"results": []})
+    setup(crm())
+    made = {json.loads(c.request.content)["name"]: json.loads(c.request.content) for c in props.calls}
+    assert [o["value"] for o in made["bdr"]["options"]] == ["Rasheed Samady"]
+    assert made["alf_sourced"]["type"] == "bool" and made["alf_trigger"]["type"] == "string"

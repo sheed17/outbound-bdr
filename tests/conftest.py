@@ -44,7 +44,9 @@ def engine():
 
     _ensure_database(TEST_DB)
     command.upgrade(Config("alembic.ini"), "head")
-    eng = create_engine(TEST_DB)
+    from bdr.db import make_engine
+
+    eng = make_engine(TEST_DB)
     yield eng
     eng.dispose()
 

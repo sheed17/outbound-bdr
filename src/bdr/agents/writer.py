@@ -16,7 +16,7 @@ from bdr.rules import copy_problems, with_footer
 
 PT = ZoneInfo("America/Los_Angeles")
 ATTEMPTS = 3  # the first try and 2 retries
-REPLY_PROMPT_VERSION = "reply@v2"
+REPLY_PROMPT_VERSION = "reply@v3"
 MAX_LINE_WORDS = 12  # the opening line must have fewer words than this
 
 
@@ -40,7 +40,9 @@ class Writer(Protocol):
     def write_follow_up(
         self, contact, company, step: int, profile, avoid_templates: list[str] = ()
     ) -> Draft: ...
-    def write_reply(self, contact, thread: list[str], read, profile, kind: str, offer) -> Draft: ...
+    def write_reply(
+        self, contact, thread: list[str], read, profile, kind: str, offer, booked=None
+    ) -> Draft: ...  # booked: the time already on the calendar, with the invite sent
 
 
 class TriggerLine(BaseModel):
@@ -64,6 +66,7 @@ PROBLEM_TEXT = {
     "time_settled": "it treats the meeting time as settled; a person books it and the invite confirms it",
     "no_time_zone": "it names a time without a time zone; write it with PT and invite them to correct it",
     "no_meeting_how": "it does not say how the meeting happens; name the meeting platform and the invite",
+    "wrong_time": "it must confirm exactly the time in <booked>, written exactly as given",
     "link": "it contains a link or web address",
     "pricing": "it mentions a price or cost figure; give no numbers about money",
     "em_dash": "it uses an em dash",
@@ -106,14 +109,18 @@ _CLOCK_TIME = re.compile(r"\b\d{1,2}(?::\d{2})?\s?(?:am|pm|a\.m\.|p\.m\.)(?!\w)"
 _OUR_ZONE = re.compile(r"\b(?:PT|PST|PDT|Pacific)\b")
 
 
-def meeting_problems(body: str, read, profile) -> list[str]:
-    """Rules for answering someone who wants to meet. A person books the meeting; the email never does."""
+def meeting_problems(body: str, read, profile, booked=None) -> list[str]:
+    """Rules for answering someone who wants to meet. Only a booking already on the calendar (`booked`,
+    with its invite sent) may be written as settled, and then at exactly that time."""
     if read is None or read.category != "meeting":
         return []
     problems = []
     if _ASKS_FOR_PHONE.search(body):
         problems.append("asks_for_phone")
-    if _TIME_SETTLED.search(body):
+    if booked is not None:
+        if format_slot(booked) not in body:
+            problems.append("wrong_time")
+    elif _TIME_SETTLED.search(body):
         problems.append("time_settled")
     if _CLOCK_TIME.search(body) and not read.timezone and not _OUR_ZONE.search(body):
         problems.append("no_time_zone")
@@ -269,7 +276,9 @@ How to answer, by the kind of reply:
 is settled ("let's plan on that", "see you then", "confirmed"): a person books it first, and the invite \
 confirms it. If they named a day or time, say it should work on our side. If they gave no time zone, \
 write the time with PT and invite them to say if they meant another time zone. If <times> are given, \
-offer exactly those two times, written exactly as given.
+offer exactly those two times, written exactly as given. If <booked> is given, the meeting is already on \
+our calendar and the invite is already on its way: confirm that exact time warmly, written exactly as \
+given, say the {platform} invite is in their inbox, and offer no other times.
 - Question: answer every open question briefly from the product facts, then ask whether they also look \
 after any other offices, or offer a quick call.
 - Price or cost: give no number at all. Say a quick call is the best way to walk through options.
@@ -441,8 +450,10 @@ class ClaudeWriter:
         return Draft(subject=subject, body=body, facts_used=[], template=t.ref)
 
     # --- replies ------------------------------------------------------------
-    def write_reply(self, contact, thread, read, profile, kind, offer) -> Draft:
+    def write_reply(self, contact, thread, read, profile, kind, offer, booked=None) -> Draft:
         times = [format_slot(dt) for dt in offer] if offer else []
+        if booked is not None:
+            times = [format_slot(booked)]
         facts = [*profile.product_facts, *times]
         source = "\n".join(
             [
@@ -461,7 +472,12 @@ class ClaudeWriter:
             if profile.meeting_platform
             else ""
         )
-        system = REPLY_SYSTEM.format(sender=profile.sender_name, company=profile.name, meeting_how=how)
+        system = REPLY_SYSTEM.format(
+            sender=profile.sender_name,
+            company=profile.name,
+            meeting_how=how,
+            platform=profile.meeting_platform or "calendar",
+        )
         about = [f"Kind of reply to write: {kind}"]
         if read is not None:
             about.append(f"Their reply was read as: {read.category}")
@@ -474,7 +490,11 @@ class ClaudeWriter:
             + "\n<product_facts>\n"
             + "\n".join(f"- {f}" for f in profile.product_facts)
             + "\n</product_facts>"
-            + ("\n<times>\n" + "\n".join(f"- {t}" for t in times) + "\n</times>" if times else "")
+            + (
+                f"\n<booked>\n{times[0]}\n</booked>"
+                if booked is not None
+                else ("\n<times>\n" + "\n".join(f"- {t}" for t in times) + "\n</times>" if times else "")
+            )
             + "\n<thread>\n"
             + "\n---\n".join(data(m) for m in thread[:-1])
             + "\n</thread>"
@@ -505,7 +525,7 @@ class ClaudeWriter:
                 problems.append("denies_automation")
             problems += copy_problems(with_footer(body, profile), cold=False, company=profile)
             problems += unsupported_details(body, source)
-            problems += meeting_problems(body, read, profile)
+            problems += meeting_problems(body, read, profile, booked)
             if not problems:
                 return Draft(
                     subject=f"Re: {profile.name}",
@@ -564,10 +584,13 @@ class FakeWriter:
             subject=f"{company.name}, {profile.name}", body=text, facts_used=[], template=f"fake-{step}@v1"
         )
 
-    def write_reply(self, contact, thread, read, profile, kind, offer) -> Draft:
+    def write_reply(self, contact, thread, read, profile, kind, offer, booked=None) -> Draft:
         self.calls.append(("reply", contact.email, kind, read.category if read else None))
+        self.offered, self.booked = offer, booked
         self._maybe_fail()
-        if kind == "nudge":
+        if booked is not None:
+            text = f"{format_slot(booked)} works, and I've sent a Google Meet invite for it."
+        elif kind == "nudge":
             text = "Wanted to bring this back to the top of your inbox. Does one of those times work?"
         elif kind == "check_back":
             text = "You asked me to check back around now. Is this a better time to talk coffee?"

@@ -78,6 +78,8 @@ Free sources:
 
 ### Task 2: LinkedIn trigger feeds
 
+**Order (relay 023):** new workplace hire and new office are the top two triggers. Plan 2 (new office, free feeds) still comes first; in this plan the new-hire feed is built first.
+
 **Files:** Create `src/bdr/radar/linkedin_feeds.py`, `src/bdr/radar/queries.yaml`; extend `OfficeSignal.kind` with `"office_post"`, `"office_manager_job"`, `"new_office_manager"`; migration for `SeenPerson(linkedin_url unique, company_name, title, first_seen_at)`. Test: `tests/radar/test_linkedin_feeds.py`
 
 **Interfaces — Produces:** `OfficePostFeed`, `OfficeJobFeed`, `NewManagerFeed`, each implementing `Feed` from plan 2.
@@ -288,6 +290,8 @@ LinkedIn posts are checked at 6:00, 11:00 and 14:00, reading only what is new. `
 **Done when:** it runs 5 workdays in a row in proof mode with nobody starting it by hand.
 
 ### Task 8: Every other source
+
+**Later in this task, not first: the neighbor tasting (relays 021, 023).** Brewbird does it by hand (Dec 21, 100 Pine Street), but the data shows about 55 companies reached for 1 meeting. ALF reads tastings from the HubSpot deal stage (Onsite Tasting), finds companies in the same building, checks owners and the size cap, reaches out naming the tasting, and logs every touch so the play can be judged.
 
 **Files:** Create `src/bdr/radar/sources.yaml`, `src/bdr/radar/registry.py`, one parser per source in `src/bdr/radar/extra/`. Test: `tests/radar/test_registry.py`, one test file per parser with a saved real response.
 

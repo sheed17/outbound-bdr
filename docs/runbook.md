@@ -25,6 +25,24 @@ Locally, use `uv run python -m bdr.cli <command>`.
 - Live mode refuses to start with any `auto` until John agrees in writing.
 - Changing it is a Railway variable change: ask Rasheed first.
 
+## Calendar booking
+- The account executive's calendar is `account_executive` in the company file (`rasheed@trydeskpour.work` in the proof). If its sign-in lacks the calendar permission, the worker posts "Calendar booking is off" once and meetings are booked by hand.
+- **Send and book** makes the Google Meet invite first, then sends the reply, then the HubSpot deal. If the calendar refuses, nothing is sent and an URGENT alert plus a `calendar_failed` card go to the reply owner: book it by hand in Google Calendar and HubSpot.
+- "No longer free" in Slack: someone took the time since the draft. A new reply offering two free times is already drafted.
+- Change time after a booking does not move the event yet: move it in Google Calendar and HubSpot by hand.
+- `demo-reset` clears our records of an event but never deletes it from Google Calendar: delete test events there by hand.
+
+## Slack log and team post
+- ALF's channel gets one line per email sent, reply read and booking; open the thread for details.
+- The team post (one per deal, Deskpour only) goes to `TEAM_SLACK_CHANNEL_ID`; empty means off. In live mode ALF never posts there.
+- If a team post is missing after a Slack outage, check the `team_post:` row in `external_refs`; post it by hand rather than deleting the row.
+
+## ALF in Claude (the MCP server)
+- Connector URL: `https://outbound-bdr-production.up.railway.app/mcp`. People sign in with Slack as themselves.
+- It is off unless PUBLIC_URL, SLACK_CLIENT_ID, SLACK_CLIENT_SECRET and SLACK_TEAM_ID are all set on the web service.
+- Anyone signed in can pause. Only `ADMIN_SLACK_IDS` can resume. Nothing in it sends email or writes to HubSpot.
+- To sign everyone out, delete the `access` and `refresh` rows in `mcp_grants` (ask first: that's deleting data).
+
 ## A card says "We can't tell whether the email went out" (`needs_human`)
 ALF never resends when it is unsure (rule 5). This card appears when a send timed out or the worker
 stopped mid-send, and the email was not found in the inbox's Sent folder.

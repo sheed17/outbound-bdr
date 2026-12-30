@@ -15,18 +15,20 @@ import uuid
 from collections.abc import Callable
 from datetime import UTC, date, datetime, time, timedelta
 
-from sqlalchemy import exists, func, or_, select, update
+from sqlalchemy import delete, exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from bdr.adapters.chat import Chat
+from bdr.adapters.calendar import Calendar, CalendarRefused, SlotTaken, event_id, is_free
+from bdr.adapters.chat import Chat, team_post_blocks
 from bdr.adapters.crm import Crm
 from bdr.adapters.mailer import InboundEmail, Mailer, MailEvent, MailRejected
 from bdr.agents.llm import DraftFailed, ModelCapReached
 from bdr.agents.reply_reader import Reader, ReplyRead
-from bdr.agents.writer import Writer, same_opener
-from bdr.autonomy import action_for, level_for, sure_enough_to_send
+from bdr.agents.writer import Writer, format_slot, same_opener
+from bdr.autonomy import action_for, level_for, sure_enough_to_book, sure_enough_to_send
+from bdr.booking import bookable, call_prep_note, credit_for, free_offer, search_window
 from bdr.clock import (
     PT,
     add_business_days,
@@ -94,6 +96,7 @@ TIMER_KINDS = (
     "over",
     "decision_reminder",
     "booking_reminder",
+    "book_and_send",
 )
 # Jobs that can move a contact forward. Nudges, cards and CRM writes never do.
 ADVANCING_KINDS = (
@@ -108,6 +111,8 @@ ADVANCING_KINDS = (
     "over",
     "decision_reminder",
     "booking_reminder",
+    "book_and_send",
+    "calendar_book",
 )
 ENGAGED = ("meeting", "question", "objection", "referral", "soft_no")
 INTERESTED = ("meeting", "question", "objection")
@@ -149,7 +154,10 @@ class Workflow:
         settings: Settings,
         company: CompanyProfile | None = None,
         clock: Callable[[], datetime] | None = None,
+        calendar: Calendar | None = None,
     ):
+        """Without a calendar, a person sets every meeting time and no invite is made (the old way)."""
+        self.calendar = calendar
         self.sf = session_factory
         self.mailer, self.crm, self.chat, self.writer, self.reader = mailer, crm, chat, writer, reader
         self.settings = settings
@@ -175,6 +183,8 @@ class Workflow:
             "decision_reminder": self._h_decision_reminder,
             "booking_reminder": self._h_booking_reminder,
             "alert": lambda p: self.chat.post_alert(p["text"]),
+            "chat_log": lambda p: self.chat.post_log(p["line"], p.get("details", "")),
+            "team_post": self._h_team_post,
             "decision_card": self._h_decision_card,
             "booking_card": self._h_booking_card,
             "call_card": self._h_call_card,
@@ -183,6 +193,9 @@ class Workflow:
             "crm_log_email": self._h_crm_log_email,
             "crm_call_task": self._h_crm_call_task,
             "crm_deal": self._h_crm_deal,
+            "book_and_send": self._h_book_and_send,
+            "calendar_book": self._h_calendar_book,
+            "crm_task_done": self._h_crm_task_done,
             "nightly_check": self._h_nightly_check,
             "mail_poll": self._h_mail_poll,
         }
@@ -211,6 +224,13 @@ class Workflow:
 
     def _alert(self, s: Session, text: str, dedupe: str | None = None) -> None:
         self._job(s, "alert", dedupe=dedupe, text=text)
+
+    def _log(self, s: Session, c: Contact, emoji: str, verb: str, dedupe: str, details: str = "") -> None:
+        """One line in ALF's channel naming the person and company (`✉️ Emailed Mike Tran, Ridgeline`)."""
+        who = " ".join(x for x in (c.first_name, c.last_name) if x) or c.email
+        co = s.get(Company, c.company_id)
+        line = f"{emoji} {verb} {who}, {co.name}" if co else f"{emoji} {verb} {who}"
+        self._job(s, "chat_log", dedupe=f"chat_log:{dedupe}", line=line, details=details)
 
     def _fire(self, s: Session, c: Contact, event: Event, reason: str | None = None) -> State:
         t = transition(c.state, event, c.step, c.max_step)
@@ -439,11 +459,14 @@ class Workflow:
         action = action_for(m)
         if level_for(self.settings, action) != "auto":
             return False
-        if action != "reply":
+        if action not in ("reply", "booking"):
             return True
         theirs = s.get(Message, m.answers_message_id)
         r = ReplyRead.model_validate(theirs.read) if theirs is not None and theirs.read else None
-        return sure_enough_to_send(r, strip_ours(new_text(theirs.body or ""), self.company) if theirs else "")
+        text = strip_ours(new_text(theirs.body or ""), self.company) if theirs else ""
+        if action == "booking":
+            return sure_enough_to_book(r, text, m.book_at, self.now())
+        return sure_enough_to_send(r, text)
 
     def _draft_failed(self, cid: int, wanted: State, e: DraftFailed, what: str) -> None:
         """The writer could not meet the rules. A person decides: redraft, or stop."""
@@ -474,6 +497,8 @@ class Workflow:
             at = s.get(Company, c.company_id).name
             if m.answers_message_id is None:
                 self._alert(s, f"Sending email {m.step} to {who} at {at} automatically.")
+            elif m.book_at is not None:
+                self._alert(s, f"Booking {who} at {at} for {format_slot(m.book_at)} automatically.")
             else:
                 kind_read = (s.get(Message, m.answers_message_id).read or {}).get("category", "reply")
                 self._alert(s, f"Answered {who} at {at} automatically ({kind_read.replace('_', ' ')}).")
@@ -570,6 +595,11 @@ class Workflow:
         s.flush()
         if m.answers_message_id is None and c.state is State.AWAITING_APPROVAL:
             self._fire(s, c, Event.APPROVED)
+        if m.book_at is not None:  # the invite first: the reply then tells the truth
+            self._job(
+                s, "book_and_send", dedupe=f"book:{approval.id}", contact_id=c.id, message_id=m.id, by=by
+            )
+            return
         self._job(s, "send", dedupe=f"send:{approval.id}", contact_id=c.id, message_id=m.id)
 
     def reject(self, message_id: int, by: str) -> str:
@@ -618,7 +648,10 @@ class Workflow:
             if m.status != "approved":
                 return
             is_reply = m.answers_message_id is not None
-            if c.state is not (State.CONVERSING if is_reply else State.SENDING):
+            expected = State.CONVERSING if is_reply else State.SENDING
+            if p.get("booked"):  # the reply to a meeting already on the calendar
+                expected = State.BOOKED
+            if c.state is not expected:
                 m.status = "cancelled"  # the contact moved on since this was approved
                 return
             blockers = send_blockers(s, c, m, self.settings, company=self.company, now=now)
@@ -987,6 +1020,8 @@ class Workflow:
             m.thread_ref = event.thread_ref or m.thread_ref
             m.rfc822_id = event.rfc822_id or m.rfc822_id
             self._job(s, "crm_log_email", dedupe=f"log:{m.id}", contact_id=c.id, message_id=m.id)
+            what = f"email {m.step}" if m.answers_message_id is None else "our reply"
+            self._log(s, c, "✉️", "Emailed", f"sent:{m.id}", details=f"{what}: {m.subject or ''}")
             if m.answers_message_id is None:
                 c.step = max(c.step, m.step or 0)
                 if self._fire(s, c, Event.SENT) is State.WAITING:
@@ -1117,6 +1152,7 @@ class Workflow:
         cat = r.category
         if cat == "auto_reply":
             return
+        self._log(s, c, "💬", "Reply from", f"read:{m.id}", details=f"Read as {cat.replace('_', ' ')}.")
         if cat != "unsubscribe" and (unknown_sender or r.confidence < CONFIDENCE_FLOOR):
             cat = "unclear"
         if cat == "soft_no" and c.soft_nos >= 1:
@@ -1228,7 +1264,7 @@ class Workflow:
         c.open_decision = None
         if cat == "soft_no":
             c.soft_nos += 1
-        if cat == "meeting" and r.chosen_time:
+        if cat == "meeting" and r.chosen_time and self.calendar is None:
             local = r.chosen_time.astimezone(PT).strftime("%a %b %d %H:%M PT")
             theirs = r.timezone or "their time zone unknown"
             c.open_decision = "booking"
@@ -1299,8 +1335,11 @@ class Workflow:
             src = s.get(Message, answers)
             r = ReplyRead.model_validate(src.read) if src.read else None
         offer = offer_slots(self.now(), self.settings) if r and r.category == "meeting" else None
+        book_at = None
+        if r and r.category == "meeting" and kind == "answer" and self.calendar is not None:
+            book_at, offer = self._plan_meeting(c, r)
         try:
-            draft = self.writer.write_reply(c, unanswered, r, self.company, kind, offer)
+            draft = self.writer.write_reply(c, unanswered, r, self.company, kind, offer, booked=book_at)
         except DraftFailed as e:
             self._draft_failed(cid, State.CONVERSING, e, "a reply")
             with self.sf.begin() as s:  # no reply card, so the call task gets its own card
@@ -1317,6 +1356,8 @@ class Workflow:
         expires = add_business_days(now, 1, self.settings)
         if offer:  # never let them pick a time we can no longer honour
             expires = max(min(expires, offer[0] - timedelta(hours=24)), now + timedelta(hours=1))
+        if book_at:
+            expires = max(min(expires, book_at - timedelta(hours=2)), now + timedelta(minutes=30))
         with self.sf.begin() as s:
             c = self._lock(s, cid)
             if c.state is not State.CONVERSING:
@@ -1332,6 +1373,7 @@ class Workflow:
                 answers_message_id=answers,
                 thread_ref=src.thread_ref,
                 expires_at=expires,
+                book_at=book_at,
                 created_at=now,
             )
             s.add(m)
@@ -1432,6 +1474,7 @@ class Workflow:
             ).first()
             if task:
                 task.status, task.outcome = "done", outcome
+                self._job(s, "crm_task_done", dedupe=f"crm_task_done:{task.id}", task_id=task.id)
             else:
                 s.add(
                     CallTask(
@@ -1458,12 +1501,34 @@ class Workflow:
             else:
                 raise ValueError(f"unknown call outcome {outcome}")
 
-    def _booked(self, s: Session, c: Contact, event: Event, starts_at: datetime | None, by: str = "") -> None:
+    def _booked(
+        self,
+        s: Session,
+        c: Contact,
+        event: Event,
+        starts_at: datetime | None,
+        by: str = "",
+        on_calendar: bool = False,
+    ) -> None:
         self._fire(s, c, event)
         self._end_sequence(s, c)
         self._stop_colleagues(s, c, "a colleague booked a meeting")
+        self._close_calls(s, c, "booked")
         if starts_at:
             c.open_decision = None
+            how = f"by <@{by}>" if by and by != "auto" else "by ALF"
+            details = f"For {format_slot(starts_at)}, {how}."
+            self._log(s, c, "📅", "Booked", f"booked:{c.id}:{c.sequence_no}", details=details)
+            if self.calendar is not None and not on_calendar:  # the invite first, then the deal
+                self._job(
+                    s,
+                    "calendar_book",
+                    dedupe=f"calendar_book:{c.id}:{c.sequence_no}",
+                    contact_id=c.id,
+                    starts_at=starts_at.isoformat(),
+                    by=by,
+                )
+                return
             self._job(
                 s,
                 "crm_deal",
@@ -1500,7 +1565,8 @@ class Workflow:
 
         def find(s: Session):
             c = s.get(Contact, contact_id)
-            job = s.scalar(select(Job).where(Job.dedupe_key == f"crm_deal:{c.id}:{c.sequence_no}"))
+            keys = [f"{k}:{c.id}:{c.sequence_no}" for k in ("crm_deal", "calendar_book")]
+            job = s.scalars(select(Job).where(Job.dedupe_key.in_(keys)).order_by(Job.id)).first()
             if job is None:
                 return None
             return job.payload.get("by", ""), datetime.fromisoformat(job.payload["starts_at"])
@@ -1519,6 +1585,174 @@ class Workflow:
             self._job(s, "booking_card", contact_id=c.id, starts_at=None, words="", note="Confirm the time")
             self._job(
                 s, "booking_reminder", run_at=add_business_days(self.now(), 1, self.settings), contact_id=c.id
+            )
+
+    def _close_calls(self, s: Session, c: Contact, outcome: str) -> None:
+        """A booked meeting closes the open call task here and in HubSpot."""
+        for t in s.scalars(select(CallTask).where(CallTask.contact_id == c.id, CallTask.status == "open")):
+            t.status, t.outcome = "done", outcome
+            self._job(s, "crm_task_done", dedupe=f"crm_task_done:{t.id}", task_id=t.id)
+
+    def _h_crm_task_done(self, p: dict) -> None:
+        with self.sf() as s:
+            t = s.get(CallTask, p["task_id"])
+            external = t.external_id
+            making = s.scalar(
+                select(exists().where(Job.dedupe_key == f"crm_call_task:{t.id}", Job.status != "done"))
+            )
+        if external is None and making:
+            raise RuntimeError("the HubSpot call task is not made yet; retry")
+        if external is not None:
+            self.crm.complete_call_task(external)
+
+    def _booked_by(self, by: str) -> str:
+        """For the note the account executive reads: a name, never a Slack id."""
+        if by in ("", "auto"):
+            return "Booked by ALF from an email reply."
+        name = next((b.name for b in self.company.bdrs if b.slack_id == by), "a teammate")
+        return f"Booked by {name}."
+
+    # ------------------------------------------------------------------ calendar booking
+
+    def _plan_meeting(self, c: Contact, r: ReplyRead) -> tuple[datetime | None, tuple | None]:
+        """The time to book (clear, free, in working hours) or else two free times to offer."""
+        now, minutes = self.now(), self.company.meeting_minutes
+        proposed = r.chosen_time or r.suggested_time
+        start, end = search_window(now, self.settings, proposed)
+        try:
+            busy = self.calendar.busy(start, end)
+        except CalendarRefused as e:
+            with self.sf.begin() as s:
+                self._alert(
+                    s,
+                    f"The account executive's calendar can't be read ({e}). {c.email}'s reply offers two "
+                    "usual times, unchecked; book the meeting by hand.",
+                    dedupe=f"calendar_unreadable:{now.astimezone(PT).date()}",
+                )
+            return None, free_offer(now, None, self.settings, minutes)
+        if bookable(proposed, now, self.settings, minutes) and is_free(busy, proposed, minutes):
+            return proposed, None
+        return None, free_offer(now, busy, self.settings, minutes) or free_offer(
+            now, None, self.settings, minutes
+        )
+
+    def _event_text(self, c: Contact, co: Company) -> tuple[str, str]:
+        title = self.company.meeting_title.format(company=co.name, us=self.company.name)
+        how = f" on {self.company.meeting_platform}" if self.company.meeting_platform else ""
+        about = f"{self.company.name} and {co.name}: a {self.company.meeting_minutes}-minute chat{how}."
+        return title, about
+
+    def _calendar_failed(self, s: Session, c: Contact, why: str, replied: bool) -> None:
+        """Nothing was booked. A person must arrange it; the prospect has not been told anything new."""
+        sent = "Our reply was not sent." if not replied else ""
+        self._alert(
+            s,
+            f"<@{self.settings.reply_owner_slack_id}> URGENT: the meeting with {c.email} could not be put on "
+            f"the calendar ({why}). No invite, no deal. {sent}".strip(),
+        )
+        self._decision(
+            s,
+            c,
+            "calendar_failed",
+            f"The calendar refused the meeting with {c.email} ({why}). Book it by hand.",
+        )
+
+    def _h_book_and_send(self, p: dict) -> None:
+        """Send and book: the invite first. Only once it exists does the reply go out and the deal follow."""
+        now = self.now()
+        with self.sf.begin() as s:
+            c, m = self._locked_message(s, p["message_id"])
+            if m.status != "approved":
+                return
+            if c.state is not State.CONVERSING:
+                m.status = "cancelled"
+                self._alert(
+                    s, f"The meeting reply to {c.email} was not sent: the contact moved on ({c.state.value})."
+                )
+                return
+            blockers = send_blockers(s, c, m, self.settings, company=self.company, now=now)
+            blockers += self._inbox_blockers(s, c, m, now)
+            temporary = [b for b in blockers if b in TEMPORARY_BLOCKERS]
+            permanent = [b for b in blockers if b not in TEMPORARY_BLOCKERS]
+            if permanent:
+                self._blocked(s, c, m, permanent)
+                return
+            if temporary:
+                raise Reschedule(now + timedelta(minutes=15), ",".join(temporary))
+            co = s.get(Company, c.company_id)
+            key = f"booking:{c.id}:{c.sequence_no}"
+            title, about = self._event_text(c, co)
+            email, starts_at, seq = c.email, m.book_at, c.sequence_no
+        try:
+            booking = self.calendar.book(
+                event_id(key), email, starts_at, self.company.meeting_minutes, title, about
+            )
+        except SlotTaken:
+            with self.sf.begin() as s:
+                c, m = self._locked_message(s, p["message_id"])
+                m.status = "cancelled"
+                self._alert(
+                    s,
+                    f"{format_slot(starts_at)} is no longer free for {c.email}. Nothing was sent; a new "
+                    "reply offering two free times is being drafted.",
+                )
+                self._job(s, "reply_draft", contact_id=c.id, answers=m.answers_message_id, kind="answer")
+            return
+        except CalendarRefused as e:
+            with self.sf.begin() as s:
+                c, m = self._locked_message(s, p["message_id"])
+                m.status = "cancelled"
+                self._calendar_failed(s, c, str(e), replied=False)
+            return
+        with self.sf.begin() as s:
+            c, m = self._locked_message(s, p["message_id"])
+            self._remember_event(s, c.id, seq, booking.event_id)
+            self._booked(s, c, Event.MEETING_BOOKED, starts_at, by=p.get("by", ""), on_calendar=True)
+            m.status = "approved"  # the booking ends the sequence; this reply still goes, and only it
+            self._job(s, "send", dedupe=f"send:book:{m.id}", contact_id=c.id, message_id=m.id, booked=True)
+
+    def _remember_event(self, s: Session, cid: int, seq: int, external: str) -> None:
+        key = f"calendar:{cid}:{seq}"
+        if not s.scalar(select(exists().where(ExternalRef.key == key))):
+            s.add(ExternalRef(key=key, external_id=external, created_at=self.now()))
+
+    def _h_calendar_book(self, p: dict) -> None:
+        """A person booked it (a call, or the time picker): make the invite, then the deal. A person agreed
+        this time with the prospect, so it is booked even over something else on the calendar."""
+        now = self.now()
+        with self.sf() as s:
+            c = s.get(Contact, p["contact_id"])
+            paused = s.get(Flag, "sending_paused")
+            if paused and paused.value == "true":
+                raise Reschedule(now + timedelta(minutes=15), "sending_paused")
+            co = s.get(Company, c.company_id)
+            title, about = self._event_text(c, co)
+            seq = c.sequence_no
+        starts_at = datetime.fromisoformat(p["starts_at"])
+        key = f"booking:{c.id}:{seq}"
+        try:
+            booking = self.calendar.book(
+                event_id(key),
+                c.email,
+                starts_at,
+                self.company.meeting_minutes,
+                title,
+                about,
+                check_free=False,
+            )
+        except CalendarRefused as e:
+            with self.sf.begin() as s:
+                self._calendar_failed(s, self._lock(s, c.id), str(e), replied=True)
+            return
+        with self.sf.begin() as s:
+            self._remember_event(s, c.id, seq, booking.event_id)
+            self._job(
+                s,
+                "crm_deal",
+                dedupe=f"crm_deal:{c.id}:{seq}",
+                contact_id=c.id,
+                starts_at=starts_at.isoformat(),
+                by=p.get("by", ""),
             )
 
     def call_queue(self, capacity: int, today: date) -> list[CallTask]:
@@ -1843,6 +2077,9 @@ class Workflow:
         hubspot_id = self.crm.upsert_contact(c, co)
         with self.sf.begin() as s:
             s.get(Contact, c.id, with_for_update=True).hubspot_id = hubspot_id
+        company_hs = self.crm.link_company(hubspot_id, co)  # the contact shows its company (016)
+        with self.sf.begin() as s:
+            s.get(Company, co.id, with_for_update=True).hubspot_id = company_hs
 
     def _h_crm_log_email(self, p: dict) -> None:
         with self.sf() as s:
@@ -1903,12 +2140,74 @@ class Workflow:
             if s.scalar(select(exists().where(ExternalRef.key == key))):
                 return
             co = s.get(Company, c.company_id)
-            notes = "\n\n".join(
-                x.body or "" for x in self._thread(s, c.id) if x.status in ("sent", "received")
+            starts_at = datetime.fromisoformat(p["starts_at"])
+            trigger = self._latest_trigger(s, co.id)
+            why = f"{trigger.kind}: {trigger.summary}" if trigger else ""
+            deals_so_far = s.scalar(select(func.count()).where(ExternalRef.key.like("crm_deal:%")))
+            credit = credit_for(co, self.company.bdrs, deals_so_far, why) if self.company.bdrs else None
+            how = self._booked_by(p.get("by", ""))
+            notes = call_prep_note(
+                contact=c,
+                company_row=co,
+                starts_at=starts_at,
+                how=how,
+                trigger=why,
+                platform=self.company.meeting_platform,
+                people=self._people_at(s, co.id),
             )
-        deal = self.crm.create_deal_and_meeting(c, co, datetime.fromisoformat(p["starts_at"]), notes, key=key)
+        deal = self.crm.create_deal_and_meeting(c, co, starts_at, notes, key=key, credit=credit)
         with self.sf.begin() as s:
             s.add(ExternalRef(key=key, external_id=deal, created_at=self.now()))
+            if credit is not None:
+                s.get(Company, co.id, with_for_update=True).bdr = credit.bdr  # their account from now on
+            # Live: the customer's HubSpot posts to its team channel when the deal is made. Never twice.
+            if self.settings.mode == "proof" and self.settings.team_slack_channel_id:
+                self._job(
+                    s,
+                    "team_post",
+                    dedupe=f"team_post:{key}",
+                    contact_id=c.id,
+                    deal_id=deal,
+                    bdr=credit.bdr if credit else "",
+                )
+
+    def _h_team_post(self, p: dict) -> None:
+        """One post per deal in the team channel, short layout: headline, BDR, AE, company, one button."""
+        key = f"team_post:{p['deal_id']}"
+        with self.sf() as s:
+            if s.scalar(select(exists().where(ExternalRef.key == key))):
+                return  # posted already; a retried job never posts twice
+            c = s.get(Contact, p["contact_id"])
+            co = s.get(Company, c.company_id)
+            who = " ".join(x for x in (c.first_name, c.last_name) if x) or c.email
+        profile = self.company
+        ae = profile.account_executive_name or profile.account_executive
+        url = f"https://app.hubspot.com/contacts/{profile.hubspot.portal_id}/record/0-3/{p['deal_id']}"
+        headline = f"🔔 Meeting booked: {who}, {co.name}"
+        blocks = team_post_blocks(headline, p["bdr"] or "none", ae, co.name, url)
+        with self.sf.begin() as s:  # recorded first, so a crash after posting can never post it twice
+            s.add(ExternalRef(key=key, external_id="posting", created_at=self.now()))
+        try:
+            self.chat.post_team(headline, blocks)
+        except Exception:
+            with self.sf.begin() as s:
+                s.execute(delete(ExternalRef).where(ExternalRef.key == key))
+            raise
+
+    def _people_at(self, s: Session, company_id: int) -> list[tuple]:
+        out = []
+        for x in s.scalars(select(Contact).where(Contact.company_id == company_id).order_by(Contact.id)):
+            said = next(
+                (
+                    strip_ours(new_text(m.body or ""), self.company)
+                    for m in reversed(self._thread(s, x.id))
+                    if m.direction == "in" and m.status == "received"
+                ),
+                "",
+            )
+            name = " ".join(y for y in (x.first_name, x.last_name) if y)
+            out.append((name, x.title, x.email, x.state.value, " ".join(said.split())[:300]))
+        return out
 
     # ------------------------------------------------------------------ rule 5
 

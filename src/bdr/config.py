@@ -28,11 +28,21 @@ class Settings(BaseSettings):
     slack_bot_token: SecretStr = SecretStr("")
     slack_signing_secret: SecretStr = SecretStr("")
     slack_channel_id: str = ""
+    team_slack_channel_id: str = ""  # one post per deal ALF makes; empty means off; never posts in live mode
     approver_slack_ids: str = ""
     admin_slack_ids: str = ""
     calls_per_day: int = 50
     reply_owner_slack_id: str = ""
     reply_backup_slack_id: str = ""
+    # ALF's MCP server: people sign in with Slack (the same Slack app). Empty means the server is off.
+    public_url: str = ""  # e.g. https://outbound-bdr-production.up.railway.app
+    slack_client_id: str = ""
+    slack_client_secret: SecretStr = SecretStr("")
+    slack_team_id: str = ""  # only members of this workspace may sign in
+    # The only addresses a sign-in may be sent back to: Claude's own. Anything else could be an attacker's.
+    mcp_redirect_uris: str = (
+        "https://claude.ai/api/mcp/auth_callback,https://claude.com/api/mcp/auth_callback"
+    )
 
     hubspot_token: SecretStr = SecretStr("")
     hubspot_portal_id: str = ""
