@@ -156,7 +156,19 @@ def build_bolt_app(settings: Settings, session_factory: sessionmaker[Session], c
             refuse(body, "Only approvers can book a meeting.")
             return
         card = card_of(body)
-        meta = {"contact_id": int(action["value"]), "channel": card["channel"], "ts": card["ts"]}
+        cid, _, stamp = action["value"].partition("|")
+        meta = {"contact_id": int(cid), "channel": card["channel"], "ts": card["ts"]}
+        on_reply_card = any(
+            e.get("action_id") == "approve"
+            for b in card["blocks"]
+            if b.get("type") == "actions"
+            for e in b.get("elements", [])
+        )
+        if on_reply_card:
+            meta["in_thread"] = True  # the reply card keeps its Send button; the booking is told below it
+        picker = {"type": "datetimepicker", "action_id": "at"}
+        if stamp.isdigit():
+            picker["initial_date_time"] = int(stamp)  # our reading of what they said; a person checks it
         slack.views_open(
             trigger_id=body["trigger_id"],
             view={
@@ -171,7 +183,7 @@ def build_bolt_app(settings: Settings, session_factory: sessionmaker[Session], c
                         "type": "input",
                         "block_id": "when",
                         "label": {"type": "plain_text", "text": "When is the meeting?"},
-                        "element": {"type": "datetimepicker", "action_id": "at"},
+                        "element": picker,
                         "hint": {
                             "type": "plain_text",
                             "text": "In your own time zone. The card shows Pacific.",
@@ -290,6 +302,9 @@ def chat_action_handlers(wf, chat) -> dict:
         else:
             raise ValueError(f"unknown chat action {action}")
         if p.get("channel") and p.get("ts"):
-            chat.finish_card(p["channel"], p["ts"], text, p.get("blocks"))
+            if p.get("in_thread"):
+                chat.post_in_thread(p["channel"], p["ts"], text)
+            else:
+                chat.finish_card(p["channel"], p["ts"], text, p.get("blocks"))
 
     return {"chat_action": run}

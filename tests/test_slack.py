@@ -294,17 +294,79 @@ def replied(sh, text="Sounds interesting. How does the tasting work?"):
     return cid, sh.draft(cid)
 
 
-def test_reply_card_tags_the_owner_and_shows_everything(sh):
-    cid, draft = replied(sh)
-    card = json.dumps(sh.card("handle_myself"))
-    assert f"<@{OWNER}>" in card
-    assert "How does the tasting work?" in card  # their message
-    assert "Northlake is opening on Howard St." in card  # why we contacted them
-    first = sh.messages(cid, direction="out", status="sent")[0]
-    assert json.dumps(first.body.splitlines()[0])[1:-1] in card  # the thread
-    assert json.dumps(draft.body.splitlines()[0])[1:-1] in card  # the suggested answer
+def thread_under(sh, card) -> list[dict]:
+    """Every post in the Slack thread under `card`."""
+    posts = sh.slack.of("chat.postMessage")
+    i = posts.index(card)
+    card_ts = f"{[a for m, a in sh.slack.calls].index(card) + 1}.0001"
+    return [p for p in posts[i + 1 :] if p.get("thread_ts") == card_ts]
+
+
+def test_reply_card_is_one_tidy_card_with_the_rest_in_its_thread(sh):
+    cid, draft = replied(sh, "How does the tasting work?\n\nOn Wed, Dec 30, 2026 Rasheed wrote:\n> Hey Dana,")
+    card = sh.card("handle_myself")
+    text = json.dumps(card, ensure_ascii=False)
+    assert "thread_ts" not in card
+    assert "*Dana* \u00b7 Northlake (dana@test.com)" in text
+    assert "Has a question" in text
+    assert "How does the tasting work?" in text and "Hey Dana" not in text  # quoted history stripped
+    assert json.dumps(draft.body.splitlines()[0])[1:-1] in text  # the suggested answer
     for action in ("approve", "edit", "handle_myself", "stop_contact"):
-        assert f'"action_id": "{action}"' in card
+        assert f'"action_id": "{action}"' in text
+    assert "booking_time" not in text  # only meeting replies get Set the time
+    under = json.dumps(thread_under(sh, card))
+    assert f"<@{OWNER}>" in under
+    assert "Northlake is opening on Howard St." in under  # why we contacted them
+    first = sh.messages(cid, direction="out", status="sent")[0]
+    assert json.dumps(first.body.splitlines()[0])[1:-1] in under  # the emails so far
+    assert "Sends from" in under
+
+
+def test_a_meeting_reply_gets_set_the_time_prefilled_and_its_call_task_in_the_thread(sh):
+    cid, m, card = first_card(sh)
+    sh.click("approve", m.id, card=card)
+    sh.run()
+    sh.reply(
+        cid,
+        "Sounds interesting. Can we talk Tuesday at 10am?",
+        read("meeting", time_constraints="Tuesday at 10am", suggested_time=WHEN),
+    )
+    card = sh.card("handle_myself")
+    text = json.dumps(card, ensure_ascii=False)
+    assert "Wants to meet \u00b7 Tuesday at 10am" in text
+    assert f'"value": "{cid}|{int(WHEN.timestamp())}"' in text
+    channel_posts = [p for p in sh.slack.of("chat.postMessage") if "thread_ts" not in p]
+    assert not [p for p in channel_posts if p["text"].startswith("Call ")]  # no separate call card
+    under = thread_under(sh, card)
+    call = [p for p in under if p["text"].startswith("Call ")]
+    assert call and "interested reply: Dana at Northlake" in json.dumps(call)
+    assert '"action_id": "call_booked"' in json.dumps(call)
+    assert len(sh.crm.tasks) == 1  # the call task is still made, in HubSpot too
+
+    before = len(sh.updates())
+    sh.click("booking_time", f"{cid}|{int(WHEN.timestamp())}", card=card)
+    (view,) = sh.slack.of("views.open")
+    picker = view["view"]["blocks"][0]["element"]
+    assert picker["initial_date_time"] == int(WHEN.timestamp())
+    meta = json.loads(view["view"]["private_metadata"])
+    assert meta["in_thread"] is True
+    submit_time(sh, cid, WHEN, meta=meta)
+    sh.run()
+    assert len(sh.crm.deals) == 1
+    assert len(sh.updates()) == before  # the reply card keeps its Send button
+    told = [p for p in sh.slack.of("chat.postMessage") if p.get("thread_ts") == meta["ts"]]
+    assert any("Booked for Wed Feb 17, 10:00 AM PT" in json.dumps(p) for p in told)
+
+
+def test_a_reply_draft_that_fails_still_posts_its_call_card(sh):
+    cid, m, card = first_card(sh)
+    sh.click("approve", m.id, card=card)
+    sh.run()
+    from bdr.agents.llm import DraftFailed
+
+    sh.writer.fail_next = DraftFailed(["model_refused:test"])
+    sh.reply(cid, "Can we talk?", read("meeting"))
+    assert [p for p in sh.slack.of("chat.postMessage") if p["text"].startswith("Call ")]
 
 
 def _texts(blocks, kind):
@@ -468,8 +530,8 @@ def booking_card(sh, chosen=WHEN):
     return cid, sh.card("booking_")
 
 
-def submit_time(sh, cid, when, user=APPROVER):
-    meta = json.dumps({"contact_id": cid, "channel": "C1", "ts": "9.0001"})
+def submit_time(sh, cid, when, user=APPROVER, meta=None):
+    meta = json.dumps(meta or {"contact_id": cid, "channel": "C1", "ts": "9.0001"})
     picked = {"type": "datetimepicker", "selected_date_time": int(when.timestamp())} if when else {}
     payload = {
         "type": "view_submission",

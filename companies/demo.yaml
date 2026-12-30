@@ -9,6 +9,7 @@ product_facts:
   - Runs on a standard outlet and a standard water line
   - Free tasting on site, about 30 minutes
 sender_name: Rasheed
+meeting_platform: Google Meet   # meetings are a Google Meet on the account executive's calendar
 sender_domains: [deskpour.work, trydeskpour.work]   # the first is the main domain; both send
 signoff:                    # the last line of every email
   name: Rasheed Samady

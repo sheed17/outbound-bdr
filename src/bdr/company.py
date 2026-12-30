@@ -54,6 +54,9 @@ class CompanyProfile(BaseModel):
     do_not_pitch: list[str] = []
     outsourced_employers: list[str] = []
     approved_customer_names: list[str] = []
+    meeting_platform: str = (
+        ""  # e.g. "Google Meet": replies to meeting requests say so and promise the invite
+    )
     hubspot: HubSpotIds = HubSpotIds()
     # The inboxes email goes out from. Adding one is a line here plus `bdr.cli gmail-login`; no code.
     sending_inboxes: list[SendingInbox] = []

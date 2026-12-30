@@ -49,3 +49,6 @@
 {"id": 49, "expected": "unclear", "text": "Maybe.", "thread": [], "note": ""}
 {"id": 50, "expected": "meeting", "text": "Funny timing, our espresso machine just died. When can you come by?", "thread": [], "note": ""}
 {"id": 51, "expected": "referral", "text": "Out of scope for me, but my colleague Jen Ortiz runs facilities and might be interested.", "thread": [], "note": "declines and refers"}
+{"id": 52, "expected": "meeting", "text": "Sounds interesting. Can we talk Tuesday at 10am?", "thread": [], "note": "vague time from the live run", "suggested": "2027-01-05T10:00:00-08:00"}
+{"id": 53, "expected": "meeting", "text": "Thursday at 2pm works for me.", "thread": [], "note": "day and time, no date", "suggested": "2026-12-31T14:00:00-08:00"}
+{"id": 54, "expected": "meeting", "text": "Happy to chat. Could we do Monday at 3pm Eastern?", "thread": [], "note": "their own time zone", "suggested": "2027-01-04T15:00:00-05:00"}

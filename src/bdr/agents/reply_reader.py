@@ -5,7 +5,7 @@ and a bare "no" to an email whose question it could be agreeing with. The model 
 """
 
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Literal, Protocol
 
 from pydantic import BaseModel
@@ -41,6 +41,7 @@ class ReplyRead(BaseModel):
     guests: list[str] = []
     resume_on: date | None = None
     chosen_time: datetime | None = None  # exact times only
+    suggested_time: datetime | None = None  # a best reading of a vague time; only prefills a picker
     referred_name: str | None = None
     referred_email: str | None = None
     whole_company: bool = False  # "don't contact anyone here"
@@ -67,6 +68,7 @@ class FakeReader:
         return self.queue.pop(0)
 
 
+SUGGEST_WITHIN_DAYS = 60
 BARE_NO = re.compile(r"^\W*(no|nope|nah|no\.)\W*$", re.I)
 
 READER_SYSTEM = """You read one email reply to outreach from {company}, a company that offers office coffee. \
@@ -105,6 +107,10 @@ Fields:
 - resume_on: the date they return or asked us to come back, as YYYY-MM-DD, worked out from today's date. \
 Only when they give a date or month; for a month alone, use its first day.
 - chosen_time: only an exact date and time they picked, as an ISO datetime with offset. Never a vague time.
+- suggested_time: when they propose a day and a time without an exact date or time zone ("Tuesday at \
+10am"), your best reading of it: the next such day after today, at that time, in their timezone if known, \
+otherwise America/Los_Angeles, as an ISO datetime with offset. A person checks it before anything is \
+booked. Leave it empty if they gave no day and time.
 - referred_name, referred_email: the person they point us to, or an out-of-office backup.
 - whole_company: true only if they ask that nobody at their company be contacted.
 
@@ -139,6 +145,10 @@ class ClaudeReplyReader:
             )
         except ModelRefused:
             return ReplyRead(category="unclear", confidence=0.0)
+        if result.suggested_time is not None:  # only a near, future time may prefill the picker
+            day = result.suggested_time.date()
+            if not today < day <= today + timedelta(days=SUGGEST_WITHIN_DAYS):
+                result = result.model_copy(update={"suggested_time": None})
         if UNSUBSCRIBE_HINT.search(text) and result.category != "unsubscribe":
             result = result.model_copy(update={"category": "unsubscribe", "confidence": 1.0})
         return result

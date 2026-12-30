@@ -3,14 +3,15 @@
     uv run python evals/run.py
 
 Each reply goes through the same clean-up and the same confidence floor as the workflow. Exits 1 if any
-unsubscribe is missed or overall accuracy is under 90%.
+unsubscribe is missed, overall accuracy is under 90%, or a case's `suggested` time (the picker's prefill
+for a vague time like "Tuesday at 10am") comes back wrong.
 """
 
 import json
 import sys
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 from bdr.agents.llm import Llm
@@ -73,6 +74,17 @@ def main() -> int:
                 f"  #{case['id']}{note}: expected {case['expected']}, got {got} "
                 f"(model said {r.category} at {r.confidence:.2f})\n      {case['text'][:100]!r}"
             )
+
+    wrong_time = [
+        (c, r.suggested_time)
+        for c, r, _ in results
+        if c.get("suggested") and r.suggested_time != datetime.fromisoformat(c["suggested"])
+    ]
+    for c, got in wrong_time:
+        print(f"  #{c['id']}: suggested_time {got}, expected {c['suggested']}\n      {c['text'][:100]!r}")
+    if wrong_time:
+        print(f"\nFAIL: {len(wrong_time)} suggested time(s) wrong")
+        return 1
 
     missed_unsub = [c for c, _, got in misses if c["expected"] == "unsubscribe"]
     if missed_unsub:
