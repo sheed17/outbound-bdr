@@ -1,4 +1,4 @@
-"""The CRM. HubSpot arrives in Task 8; the fake keeps records in memory."""
+"""The CRM interface and an in-memory fake. The real one is `bdr.adapters.hubspot.HubSpotCrm`."""
 
 import itertools
 from typing import Protocol
@@ -7,9 +7,13 @@ from typing import Protocol
 class Crm(Protocol):
     def upsert_contact(self, contact, company) -> str: ...
     def log_email(self, contact, message) -> None: ...
-    def create_call_task(self, contact, brief: str, due_at, key: str | None = None) -> str: ...
+    def create_call_task(
+        self, contact, brief: str, due_at, key: str | None = None, reason: str = "", company=None
+    ) -> str: ...
     def find_call_task(self, key: str) -> str | None: ...  # so a retry after a timeout never makes a second
-    def create_deal_and_meeting(self, contact, company, starts_at, notes: str) -> str: ...
+    def create_deal_and_meeting(
+        self, contact, company, starts_at, notes: str, key: str | None = None
+    ) -> str: ...
 
 
 class FakeCrm:
@@ -27,9 +31,15 @@ class FakeCrm:
     def log_email(self, contact, message) -> None:
         self.emails.append(message.id)
 
-    def create_call_task(self, contact, brief, due_at, key=None) -> str:
+    def create_call_task(self, contact, brief, due_at, key=None, reason="", company=None) -> str:
         tid = f"hs-task-{next(self._ids)}"
-        self.tasks[tid] = {"email": contact.email, "brief": brief, "due_at": due_at, "key": key}
+        self.tasks[tid] = {
+            "email": contact.email,
+            "brief": brief,
+            "due_at": due_at,
+            "key": key,
+            "reason": reason,
+        }
         if self.timeout_after_create:
             self.timeout_after_create = False
             raise TimeoutError("crm timed out")
@@ -38,7 +48,7 @@ class FakeCrm:
     def find_call_task(self, key: str) -> str | None:
         return next((tid for tid, t in self.tasks.items() if t["key"] == key), None)
 
-    def create_deal_and_meeting(self, contact, company, starts_at, notes) -> str:
+    def create_deal_and_meeting(self, contact, company, starts_at, notes, key=None) -> str:
         did = f"hs-deal-{next(self._ids)}"
         self.deals.append(
             {"id": did, "email": contact.email, "company": company.name, "starts_at": starts_at}

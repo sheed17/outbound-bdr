@@ -1,0 +1,3 @@
+# Accounts the proof must never touch, whatever the config says. Read in proof mode only.
+# If this file is missing, the HubSpot client refuses to start.
+hubspot_portals: ["40006815"]   # Brewbird's real portal

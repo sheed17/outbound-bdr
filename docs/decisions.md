@@ -43,6 +43,12 @@
 - 2026-12-29: Slack runs over HTTP (one URL, `/slack/events`, for buttons, the edit window and `/bdr`), not Socket Mode. The app uses two bot scopes: `chat:write` and `commands`. A click only queues a `chat_action` job; the worker runs it and updates the card. `/bdr pause` also sets the pause flag directly in the web process.
 - 2026-12-29: The reply owner presses Send on a reply card, so REPLY_OWNER_SLACK_ID must also be in APPROVER_SLACK_IDS. Every card button needs an approver.
 - 2026-12-29: The worker posts to Slack when SLACK_BOT_TOKEN is set, and uses the fake chat otherwise. Tests block every network connection except the local database.
+- 2026-12-29: HubSpot uses a service key (private apps can no longer be created) and the date-versioned `2026-09` API paths (`/crm/v3/` loses support after September 2027).
+- 2026-12-29: In proof mode the HubSpot client refuses to start unless the token's account is `DEVELOPER_TEST`, its portal matches `HUBSPOT_PORTAL_ID`, and it is not a protected portal listed in `companies/protected.yaml` (Brewbird's 40006815). The list lives in data, not code; if it is missing, the client refuses.
+- 2026-12-29: No plan relies on HubSpot webhooks: call outcomes and opt-outs are polled (plan 4).
+- 2026-12-29: The HubSpot adapter lives in `src/bdr/adapters/hubspot.py` (the plan said `crm.py`, which keeps the interface and the fake). Tasks, deals and meetings carry our key in a custom `bdr_ref` field, so a retry after a timeout finds the record instead of making a second. Logged emails have no key; a timeout can log one twice, which is harmless.
+- 2026-12-29: The deal name and close date use the month the deal is created (Pacific), not the meeting's month. Meetings last 30 minutes and are owned by the BDR owner; deals by the account executive owner. A new contact gets `lead_source` from the profile (`Outbound BDR` in the test account).
+- 2026-12-29: HubSpot 429s and 5xx are retried after 1, 2, 4 and 8 seconds, then raised as a service outage (the job waits 30 minutes). HubSpot documents no Retry-After header.
 
 ## For later (logged 2026-12-29, not built)
 

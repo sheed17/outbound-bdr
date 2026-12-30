@@ -1,4 +1,5 @@
-"""Commands. `demo --email <inbox>` creates Dana at Northlake with a new-office trigger and starts her.
+"""Commands. `hubspot-setup` prepares the HubSpot test account.
+`demo --email <inbox>` creates Dana at Northlake with a new-office trigger and starts her.
 The worker then drafts email 1 with the real writer and posts the approval card."""
 
 import argparse
@@ -59,14 +60,27 @@ def demo(
     return f"Started Dana at Northlake ({email}). The worker will post the draft to Slack shortly."
 
 
+def hubspot_setup(settings: Settings | None = None) -> str:
+    """Safe to run again: existing fields and the pipeline are kept. Paste the printed block into
+    companies/<COMPANY>.yaml and commit it."""
+    from bdr.adapters.hubspot import HubSpotCrm, setup
+    from bdr.company import load_company
+
+    settings = settings or get_settings()
+    return setup(HubSpotCrm(settings, load_company(settings.company)))
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="bdr")
     sub = parser.add_subparsers(dest="command", required=True)
     d = sub.add_parser("demo", help="start a test contact; the worker drafts email 1 and posts the card")
     d.add_argument("--email", required=True)
+    sub.add_parser("hubspot-setup", help="create this project's HubSpot fields and pipeline; print the IDs")
     args = parser.parse_args(argv)
     if args.command == "demo":
         print(demo(args.email))
+    elif args.command == "hubspot-setup":
+        print(hubspot_setup())
 
 
 if __name__ == "__main__":

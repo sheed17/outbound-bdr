@@ -94,3 +94,15 @@ def test_worker_posts_to_slack_when_a_bot_token_is_set(session_factory, monkeypa
     s = Settings(_env_file=None, anthropic_api_key="test-placeholder", slack_bot_token="xoxb-test")
     handlers = worker.build_handlers(session_factory, s, now=NOW)
     assert isinstance(seen["chat"], SlackChat) and "chat_action" in handlers
+
+
+def test_worker_refuses_to_start_on_a_wrong_hubspot_account(session_factory):
+    import respx
+
+    from bdr.adapters.hubspot import API, HubSpotRefused
+
+    s = Settings(_env_file=None, anthropic_api_key="test-placeholder", hubspot_token="t")
+    with respx.mock(base_url=API) as mock:
+        mock.get("/account-info/2026-09/details").respond(json={"portalId": 1, "accountType": "STANDARD"})
+        with pytest.raises(HubSpotRefused):
+            worker.build_handlers(session_factory, s, now=NOW)

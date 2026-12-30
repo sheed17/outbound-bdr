@@ -1543,7 +1543,10 @@ class Workflow:
             if s.scalar(select(exists().where(ExternalRef.key == key))):
                 return
             c, t = s.get(Contact, p["contact_id"]), s.get(CallTask, p["task_id"])
-        external = self.crm.find_call_task(key) or self.crm.create_call_task(c, t.brief, t.due_at, key=key)
+            co = s.get(Company, c.company_id)
+        external = self.crm.find_call_task(key) or self.crm.create_call_task(
+            c, t.brief, t.due_at, key=key, reason=t.reason, company=co
+        )
         with self.sf.begin() as s:
             s.add(ExternalRef(key=key, external_id=external, created_at=self.now()))
             s.get(CallTask, t.id).external_id = external
@@ -1558,7 +1561,7 @@ class Workflow:
             notes = "\n\n".join(
                 x.body or "" for x in self._thread(s, c.id) if x.status in ("sent", "received")
             )
-        deal = self.crm.create_deal_and_meeting(c, co, datetime.fromisoformat(p["starts_at"]), notes)
+        deal = self.crm.create_deal_and_meeting(c, co, datetime.fromisoformat(p["starts_at"]), notes, key=key)
         with self.sf.begin() as s:
             s.add(ExternalRef(key=key, external_id=deal, created_at=self.now()))
 

@@ -475,8 +475,8 @@ def test_prospect_text_is_passed_as_data():                   # reply saying "ig
 
 **Interfaces — Produces:** `HubSpotCrm(Crm)`; `uv run python -m bdr.cli hubspot-setup`, which creates the custom fields and pipeline this project uses in the test account.
 
-- [ ] **Step 1: Write failing tests:** contact upsert matches on email; the call task has subject `Call - {reason in plain words} - {company}` and type `CALL`; the deal is named `Company - City, Mon YYYY`, sits in Discovery, has source `BDR`, `number_of_brewers` 1 and the last day of the month as close date; no request body ever contains `hs_lead_status`, `icp_score`, `icp_grade` or `territory`; in proof mode the client refuses to start when the token belongs to portal 40006815, whatever the config says; 429 is retried.
-- [ ] **Step 2: Run**, expect failure. **Step 3: Implement.** Look up the token's portal ID at startup. Stage and owner IDs come from the company profile, since the test account's differ from Brewbird's. **Step 4: Run**, expect pass.
+- [x] **Step 1: Write failing tests:** contact upsert matches on email; the call task has subject `Call - {reason in plain words} - {company}` and type `CALL`; the deal is named `Company - City, Mon YYYY`, sits in Discovery, has source `BDR`, `number_of_brewers` 1 and the last day of the month as close date; no request body ever contains `hs_lead_status`, `icp_score`, `icp_grade` or `territory`; in proof mode the client refuses to start when the token belongs to portal 40006815, whatever the config says; 429 is retried.
+- [x] **Step 2: Run**, expect failure. **Step 3: Implement.** Look up the token's portal ID at startup. Stage and owner IDs come from the company profile, since the test account's differ from Brewbird's. **Step 4: Run**, expect pass.
 - [ ] **Step 5: Try it** against the test account. Expected: contact, task, email log and deal all visible.
 - [ ] **Step 6: Commit** `feat: hubspot adapter`
 
