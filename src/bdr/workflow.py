@@ -73,6 +73,7 @@ TEMPORARY_BLOCKERS = {
     "company_resting",
     "mail_poll_stale",
     "inbox_daily_cap",
+    "inbox_signed_out",
 }
 STOPPING_BLOCKERS = {"suppressed", "do_not_contact", "recipient_not_allowed"}
 UNSENT = ("draft", "approved")
@@ -567,6 +568,16 @@ class Workflow:
 
     def _h_send(self, p: dict) -> None:
         now = self.now()
+        with self.sf() as s:  # a worker died during the mailer call: look in Sent, never resend
+            m = s.get(Message, p["message_id"])
+            if m.status == "sending":
+                c = s.get(Contact, m.contact_id)
+                died = (c, m)
+            else:
+                died = None
+        if died:
+            self._after_unclear_send(*died, why="the worker stopped mid-send")
+            return
         with self.sf.begin() as s:
             c, m = self._locked_message(s, p["message_id"])
             if m.status == "sending":  # a worker died after the mailer call: never resend
@@ -631,7 +642,7 @@ class Workflow:
                 m2.status, m2.dispatched_at = "approved", None
             raise
         except Exception as e:  # a timeout or anything unclear: look in Sent; never resend blindly
-            self._after_unclear_send(c, m, e)
+            self._after_unclear_send(c, m, why=type(e).__name__)
             return
         with self.sf.begin() as s:
             c, m = self._locked_message(s, m.id)
@@ -654,7 +665,7 @@ class Workflow:
                 "email %s is queued; confirming it failed (%s), the poll will retry", m.id, type(e).__name__
             )
 
-    def _after_unclear_send(self, c: Contact, m: Message, error: Exception) -> None:
+    def _after_unclear_send(self, c: Contact, m: Message, why: str) -> None:
         try:
             found = self.mailer.find_sent(c, m)
         except Exception as e:
@@ -662,8 +673,10 @@ class Workflow:
             found = None
         with self.sf.begin() as s:
             c, m = self._locked_message(s, m.id)
+            if m.status != "sending":  # already resolved by someone else
+                return
             if found is None or not found.provider_id:
-                self._send_unknown(s, c, m, f"{type(error).__name__}; not found in Sent")
+                self._send_unknown(s, c, m, f"{why}; not found in Sent")
                 return
             m.provider_id, m.status = found.provider_id, "queued"
         self.on_mail_event(found)
@@ -731,6 +744,8 @@ class Workflow:
         inbox = self.company.inbox(c.sender)
         if inbox is None:
             return ["inbox_not_configured"]
+        if inbox.email.lower() in getattr(self.mailer, "inbox_problems", {}):
+            return ["inbox_signed_out"]  # waits without using a retry; the poll alerts once a day
         if m.answers_message_id is not None:
             return []
         used = self._sent_today(s, inbox.email, now)
@@ -862,11 +877,13 @@ class Workflow:
         self._schedule_poll(now + self._poll_every())  # first, so a failing poll never stops polling
         with self.sf() as s:
             flag = s.get(Flag, "mail_poll_ok")
-            since = datetime.fromisoformat(flag.value) if flag else now - timedelta(days=1)
+            # The very first poll starts from now, so mail already in the inboxes (welcome emails, tests)
+            # is never read as a reply. Later polls overlap the last one; events are idempotent.
+            since = datetime.fromisoformat(flag.value) - self._poll_every() if flag else now
             queued = list(
                 s.scalars(select(Message.id).where(Message.status == "queued").order_by(Message.id))
             )
-        for event in self.mailer.fetch_events(since - self._poll_every()):  # overlap; events are idempotent
+        for event in self.mailer.fetch_events(since):
             self.on_mail_event(event)
         for mid in queued:
             try:
@@ -874,7 +891,15 @@ class Workflow:
             except Exception as e:  # one email's check never stops the others; check_queued is the backstop
                 log.warning("confirming email %s failed: %s", mid, type(e).__name__)
         ends = self.mailer.trial_ends_on()
+        today = now.astimezone(PT).date()
         with self.sf.begin() as s:
+            for inbox, why in getattr(self.mailer, "inbox_problems", {}).items():
+                self._alert(
+                    s,
+                    f"{inbox} can't sign in to Gmail: {why}. Its email waits; the other inboxes carry on. "
+                    f"Run bdr.cli gmail-login {inbox}, then update GMAIL_REFRESH_TOKENS on the worker.",
+                    dedupe=f"inbox_signin:{inbox}:{today}",
+                )
             if ends and ends - now.astimezone(PT).date() <= timedelta(days=TRIAL_WARNING_DAYS):
                 self._alert(s, f"The email provider's trial ends on {ends}.", dedupe=f"trial_end:{ends}")
             s.merge(Flag(name="mail_poll_ok", value=now.isoformat()))

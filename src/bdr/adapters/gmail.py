@@ -114,10 +114,14 @@ class GmailMailer:
         self._tokens = self._refresh_tokens()
         self._access: dict[str, tuple[str, datetime]] = {}
         self._history: dict[str, str] = {}  # inbox -> last history ID seen
+        self.inbox_problems: dict[str, str] = {}  # inbox -> why it can't sign in; the others carry on
         self._check_inboxes()
         if check:
             for inbox in self._tokens:
-                self.check_inbox(inbox)
+                try:
+                    self.check_inbox(inbox)
+                except SignInFailed:  # recorded in inbox_problems; a wrong account still refuses
+                    pass
 
     # ------------------------------------------------------------------ setup checks
 
@@ -177,7 +181,9 @@ class GmailMailer:
             raise ServiceDown(f"Google sign-in {r.status_code}")
         if r.status_code >= 400:
             error = r.json().get("error", "") if r.content else ""
+            self.inbox_problems[inbox] = f"Google refused its token ({error})"
             raise SignInFailed(f"Google refused the token for {inbox} ({error}). Run bdr.cli gmail-login.")
+        self.inbox_problems.pop(inbox, None)
         body = r.json()
         self._access[inbox] = (
             body["access_token"],
@@ -375,9 +381,15 @@ class GmailMailer:
         return MailEvent(kind="reply", provider_id=msg["id"], thread_ref=msg.get("threadId"), inbound=inbound)
 
     def fetch_events(self, since) -> list[MailEvent]:
+        """New replies and bounces in every inbox. An inbox that can't sign in is skipped (and listed in
+        inbox_problems); the others are still read."""
         events = []
         for inbox in self._tokens:
-            for gmail_id in dict.fromkeys(self._new_ids(inbox, since)):
+            try:
+                ids = self._new_ids(inbox, since)
+            except SignInFailed:
+                continue
+            for gmail_id in dict.fromkeys(ids):
                 msg = self._get(inbox, f"/messages/{gmail_id}", params={"format": "full"}, missing_ok=True)
                 if msg and (event := self._event(inbox, msg)):
                     events.append(event)

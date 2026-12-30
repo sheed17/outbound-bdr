@@ -58,7 +58,7 @@ class FakeMailer:
         self.trial_end = None
         self.sent_on_check: dict[str, MailEvent] = {}  # provider_id -> what check_sent reports
         self.in_sent_folder: dict[int, MailEvent] = {}  # message id -> what find_sent reports
-        self.poll_every = None  # a mailer may ask to be polled more often
+        self.inbox_problems: dict[str, str] = {}  # inbox -> why it can't send or be read right now
 
     def _send(self, contact, message, thread_ref, references=()):
         if self.fail_next is not None:

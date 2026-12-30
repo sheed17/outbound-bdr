@@ -300,3 +300,72 @@ def test_an_alert_five_days_before_the_trial_ends(session_factory):
     h.run()
     h.advance(minutes=15)
     assert sum("trial ends" in a for a in h.chat.alerts) == 1
+
+
+# ------------------------------------------------------------------ the head engineer's three checks
+
+
+def test_a_signed_out_inbox_waits_while_the_other_sends_with_one_alert_a_day(session_factory):
+    h = harness(session_factory)
+    h.mailer.polls = True
+    h.wf.ensure_schedules()
+    h.run()
+    h.mailer.inbox_problems[B] = "Google refused its token (invalid_grant)"
+    dana, sam = h.started("dana@test.com"), h.started("sam@test.com")
+    assert (h.get(dana).sender, h.get(sam).sender) == (A, B)
+    approve_and_run(h, dana)
+    approve_and_run(h, sam)
+    assert len(h.sends_to("dana@test.com")) == 1 and not h.sends_to("sam@test.com")
+    for _ in range(4):  # an hour of polls
+        h.advance(minutes=15)
+    assert sum("can't sign in" in a for a in h.chat.alerts) == 1
+    assert not [j for j in h.pending_jobs() if j.kind == "send" and j.attempts]  # no retries used
+    h.mailer.inbox_problems.clear()  # signed in again
+    h.advance(minutes=15)
+    assert len(h.sends_to("sam@test.com")) == 1
+
+
+def test_the_first_poll_ignores_mail_already_in_the_inbox(session_factory):
+    from bdr.adapters.mailer import InboundEmail
+
+    h = harness(session_factory)
+    h.mailer.polls = True
+    cid = h.started("dana@test.com")
+
+    def reply(n, at):
+        inbound = InboundEmail(
+            provider_id=f"old-{n}",
+            thread_ref=None,
+            from_email="dana@test.com",
+            to=[A],
+            cc=[],
+            new_text="Works",
+            raw="Works",
+        )
+        return MailEvent(kind="reply", provider_id=f"old-{n}", inbound=inbound, at=at)
+
+    h.mailer.events.append(reply(1, h.clock.now - timedelta(hours=2)))  # e.g. a live-check reply
+    h.wf.ensure_schedules()
+    h.run()
+    assert not h.messages(cid, direction="in")
+    h.mailer.events.append(reply(2, h.clock.now + timedelta(minutes=5)))
+    h.advance(minutes=15)
+    assert [m.provider_id for m in h.messages(cid, direction="in")] == ["old-2"]
+
+
+def test_a_worker_that_died_mid_send_finds_it_in_sent_and_never_resends(session_factory):
+    import pytest
+    from test_workflow import Crash
+
+    h = harness(session_factory)
+    cid = h.started()
+    m = h.draft(cid)
+    h.mailer.fail_after_accept = Crash()
+    h.mailer.in_sent_folder[m.id] = MailEvent(kind="sent", provider_id="gm-7", thread_ref="t-7")
+    h.wf.approve(m.id, "U1")
+    with pytest.raises(Crash):
+        h.run()
+    h.advance(minutes=10)  # the lease expires; the job runs again after the restart
+    (m,) = h.messages(cid, direction="out")
+    assert (m.status, m.provider_id) == ("sent", "gm-7")
+    assert len(h.mailer.sends) == 1 and h.get(cid).state is State.WAITING

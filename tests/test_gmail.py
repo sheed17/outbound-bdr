@@ -506,3 +506,23 @@ def test_gmail_check_lists_each_inbox(google, monkeypatch):
     monkeypatch.setattr(cli, "get_settings", lambda: settings())
     out = cli.gmail_check(http=httpx.Client())
     assert out.splitlines() == [f"ok  {A}  (up to 20 emails a day)", f"ok  {B}  (up to 20 emails a day)"]
+
+
+def test_one_revoked_token_leaves_the_other_inbox_working(google):
+    def token(request):
+        if b"refresh-secret-b" in request.content:
+            return httpx.Response(400, json={"error": "invalid_grant"})
+        return httpx.Response(200, json={"access_token": "access-a", "expires_in": 3599})
+
+    google.post(TOKEN_URL).mock(side_effect=token)
+    m = mailer()  # starts: the dead inbox is listed, not fatal
+    assert list(m.inbox_problems) == [B]
+    _inbox(google, {A: ["r1"]})
+    google.get(f"{API}/messages/r1").mock(
+        return_value=httpx.Response(200, json=full("r1", "th-1", "dana@test.com", "Yes"))
+    )
+    assert [e.inbound.provider_id for e in m.fetch_events(NOW)] == ["r1"]
+    google.post(f"{API}/messages/send").mock(return_value=httpx.Response(200, json={"id": "gm-1"}))
+    assert m.send_first(contact(), message()) == "gm-1"
+    with pytest.raises(SignInFailed):
+        m.send_first(contact(), message(sender=B))
