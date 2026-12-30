@@ -16,6 +16,7 @@ How this system can break and what it must do instead. From a stress test of all
 | 8 | Two replies before we answer the first | One draft for the whole thread | P1 T5 |
 | 9 | They go quiet after we offer times | One nudge and a call, then end | P1 T5 |
 | 10 | "Talk to Priya instead" | Thank them, draft an intro to Priya if she can be contacted | P1 T5 |
+| 76 | The referrer is still in conversation when Priya's intro is drafted | The referrer's conversation does not hold Priya's intro | P1 T5 |
 | 11 | Wrong person | Stop them, keep the company open | P1 T5 |
 | 12 | "Are you a bot?", "delete my data", legal threat | A person answers; never deny automation | P1 T5, T6 |
 | 13 | Out of office after email 4, or mid-conversation | No fifth email, no restart of the sequence | P1 T2, T5 |
@@ -43,6 +44,9 @@ How this system can break and what it must do instead. From a stress test of all
 | 28 | Christmas week and holidays | Not counted as business days | P1 T4, P4 T3 |
 | 29 | A retry after a timeout | One task, one deal, one invite | P1 T5, P4 T3, T4 |
 | 30 | A contact ends up with nothing scheduled | A nightly check catches it | P1 T5 |
+| 73 | A job scheduled days ahead meets an outage on its first run | The 3-day outage limit counts from the first failure, not from when the job was made | P1 T4 |
+| 74 | An auto-reply arrives after our reply in a conversation | The quiet timer still runs; auto-replies never count as a reply | P1 T5 |
+| 75 | Out of office in the middle of a conversation | The quiet timer moves to the return date and still nudges once | P1 T5 |
 
 ## Calls and meetings
 

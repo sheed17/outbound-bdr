@@ -12,7 +12,7 @@ from bdr.agents.writer import FakeWriter
 from bdr.clock import add_business_days
 from bdr.config import Settings
 from bdr.jobs import run_due_jobs
-from bdr.models import Approval, Company, Contact, Job, Message, Trigger
+from bdr.models import Approval, CallTask, Company, Contact, Job, Message, Trigger
 from bdr.states import State
 from bdr.workflow import Workflow
 
@@ -313,8 +313,7 @@ def test_crash_after_send_is_not_resent(wf):
     assert len(wf.mailer.sends) == 1
     (m,) = wf.messages(cid, direction="out")
     assert m.status == "needs_human"
-    assert [d for d in wf.chat.decision_cards if d[1] == "send_unknown"][:1]
-    assert len([d for d in wf.chat.decision_cards if d[1] == "send_unknown"]) >= 1
+    assert [d for d in wf.chat.decision_cards if d[1] == "send_unknown"]
     assert wf.get(cid).state is State.HUMAN_HOLD
 
 
@@ -490,3 +489,386 @@ def test_cc_recipients_pass_the_send_gate(wf):
 def _all_jobs(wf):
     with wf.sf() as s:
         return list(s.scalars(select(Job).order_by(Job.id)))
+
+
+# ======================================== Pass C: nobody gets lost
+
+
+def _calls(wf, cid):
+    with wf.sf() as s:
+        return list(s.scalars(select(CallTask).where(CallTask.contact_id == cid).order_by(CallTask.id)))
+
+
+def _eligible_for_calls(wf, n, top=0):
+    """n main contacts who had email 1 two business days ago and are waiting for email 2."""
+    from bdr.jobs import enqueue
+
+    ids = []
+    for i in range(n):
+        co = wf.company(name=f"Co{i}", domain=f"co{i}.test", tier="top" if i < top else "standard")
+        cid = wf.contact(f"p{i}@co{i}.test", company_id=co, state=State.WAITING, step=1)
+        with wf.sf.begin() as s:
+            sent = wf.clock.now - timedelta(days=2, minutes=i)
+            s.add(Message(contact_id=cid, direction="out", step=1, status="sent", sent_at=sent, body="x"))
+            enqueue(s, "follow_up", {"contact_id": cid, "step": 1}, run_at=wf.clock.now + timedelta(days=1))
+        ids.append(cid)
+    with wf.sf.begin() as s:  # their triggers are older than 14 days, so only tier decides the order
+        s.execute(Trigger.__table__.update().values(occurred_on=date(2027, 1, 1)))
+    return ids
+
+
+def test_no_active_contact_without_next_action(wf):
+    cid = wf.contact(state=State.WAITING, step=1)
+    assert wf.wf.forgotten_contacts() == [cid]
+    wf.wf.check_forgotten()
+    wf.run()
+    assert any("no next step" in a for a in wf.chat.alerts)
+    with wf.sf.begin() as s:
+        s.get(Contact, cid).state = State.STOPPED
+
+
+def test_duplicate_reply_is_ignored(wf):
+    cid = wf.started()
+    wf.approve(cid)
+    inbound = wf.reply(cid, "Tell me more", read("question"), run=False)
+    assert wf.wf.on_reply(inbound) is None
+    wf.run()
+    assert len(wf.messages(cid, direction="in")) == 1 and len(wf.reader.calls) == 1
+    assert len(wf.messages(cid, direction="out", status="draft")) == 1
+
+
+def test_every_real_reply_reaches_the_reply_owner(wf):
+    cid = wf.started()
+    wf.approve(cid)
+    cards_before = len(wf.chat.approvals)
+    wf.reply(cid, "Tell me more", read("question"))
+    assert len(wf.chat.approvals) == cards_before + 1 and wf.chat.approvals[-1] == wf.draft(cid).id
+    wf.advance(hours=1, minutes=30)
+    assert len(wf.mailer.sends) == 1
+
+
+def test_unanswered_reply_goes_to_backup(session_factory):
+    h = Harness(session_factory, reply_owner_slack_id="UOWNER", reply_backup_slack_id="UBACKUP")
+    cid = h.started()
+    h.approve(cid)
+    h.reply(cid, "Tell me more", read("question"))
+    h.advance(minutes=31)
+    assert any("<@UOWNER>" in a for a in h.chat.alerts)
+    assert not any("<@UBACKUP>" in a for a in h.chat.alerts)
+    h.advance(hours=2)
+    assert any("<@UBACKUP>" in a for a in h.chat.alerts)
+    assert h.wf.forgotten_contacts() == []
+
+
+def test_happy_with_our_setup_gets_popup_offer_not_a_stop(wf):
+    cid = wf.started()
+    wf.approve(cid)
+    wf.reply(cid, "We're happy with our setup, so I'll pass", read("soft_no"))
+    assert wf.get(cid).state is State.CONVERSING
+    assert "pop-up" in wf.draft(cid).body
+
+
+def test_second_soft_no_is_a_firm_no(wf):
+    cid = wf.started()
+    wf.approve(cid)
+    wf.reply(cid, "We're happy with our setup", read("soft_no"))
+    wf.approve(cid)
+    wf.reply(cid, "Still a pass, thanks", read("soft_no"))
+    assert wf.get(cid).state is State.STOPPED
+
+
+def test_side_contact_gets_two_emails_and_no_call(wf):
+    co = wf.company()
+    side = wf.started("sam@test.com", company_id=co, role="side")
+    for _ in range(2):
+        wf.approve(side)
+        wf.business_days(3)
+    assert len(wf.sends_to("sam@test.com")) == 2 and wf.get(side).state is State.ENDED
+    assert wf.wf.call_queue(50, wf.clock.now.astimezone(PT).date()) == []
+    assert _calls(wf, side) == []
+
+
+def test_colleagues_never_get_the_same_opening(wf):
+    co = wf.company()
+    dana = wf.started("dana@test.com", company_id=co)
+    sam = wf.started("sam@test.com", company_id=co, role="side")
+    assert Workflow.opening(wf.draft(dana).body) != Workflow.opening(wf.draft(sam).body)
+
+
+def test_named_backup_is_suggested_as_side_contact(wf):
+    cid = wf.started()
+    wf.approve(cid)
+    wf.reply(
+        cid,
+        "Out until Feb 19. For anything urgent contact Priya.",
+        read(
+            "out_of_office",
+            resume_on=date(2027, 2, 19),
+            referred_name="Priya",
+            referred_email="priya@test.com",
+        ),
+    )
+    assert wf.get(cid).state is State.PAUSED
+    assert any("priya@test.com" in a and "side contact" in a for a in wf.chat.alerts)
+
+
+def test_silent_conversation_nudges_once_then_ends(wf):
+    cid = wf.started()
+    wf.approve(cid)
+    wf.reply(cid, "Tell me more", read("question"))
+    wf.approve(cid)
+    wf.business_days(2)
+    nudge = wf.draft(cid)
+    assert nudge.idempotency_key.startswith("nudge:")
+    assert [t for t in _calls(wf, cid) if t.status == "open"]  # a caller is asked to follow up
+    wf.approve(cid)
+    wf.business_days(6)
+    assert wf.get(cid).state is State.ENDED
+    assert len([m for m in wf.messages(cid) if (m.idempotency_key or "").startswith("nudge:")]) == 1
+
+
+def test_rejecting_a_reply_draft_keeps_the_conversation(wf):
+    cid = wf.started()
+    wf.approve(cid)
+    wf.reply(cid, "Tell me more", read("question"))
+    wf.wf.reject(wf.draft(cid).id, "U1")
+    wf.run()
+    assert wf.get(cid).state is State.CONVERSING
+    assert wf.chat.decision_cards[-1][1] == "reply_rejected"
+    wf.wf.decide(cid, "redraft", "U1")
+    wf.run()
+    assert wf.draft(cid).answers_message_id is not None
+
+
+def test_emails_continue_when_nobody_calls(wf):
+    cid = wf.started()
+    wf.approve(cid)
+    wf.business_days(1)
+    assert len(wf.wf.call_queue(50, wf.clock.now.astimezone(PT).date())) == 1
+    wf.business_days(2)
+    assert wf.draft(cid).step == 2
+
+
+def test_call_queue_fills_every_slot(wf):
+    ids = _eligible_for_calls(wf, 80, top=10)
+    queue = wf.wf.call_queue(50, wf.clock.now.astimezone(PT).date())
+    assert len(queue) == 50
+    assert [t.reason for t in queue[:10]] == ["top_company"] * 10
+    assert {t.contact_id for t in queue[:10]} == set(ids[:10])
+    follow = [t.contact_id for t in queue[10:]]
+    assert follow == ids[10:50]  # newest email first: contact i was emailed i minutes earlier
+    wf.run()
+    assert len(wf.crm.tasks) == 50 and len(wf.chat.call_cards) == 50
+
+
+def test_interested_reply_jumps_a_full_queue(wf):
+    _eligible_for_calls(wf, 60)
+    cid = wf.started()
+    wf.approve(cid)
+    wf.reply(cid, "Yes, let's talk", read("meeting"))
+    queue = wf.wf.call_queue(50, wf.clock.now.astimezone(PT).date())
+    assert queue[0].contact_id == cid and queue[0].reason == "interested_reply"
+    assert len(queue) == 51
+
+
+def test_uncalled_task_returns_tomorrow(wf):
+    cid = wf.started()
+    wf.approve(cid)
+    wf.business_days(1)
+    (first,) = wf.wf.call_queue(50, wf.clock.now.astimezone(PT).date())
+    wf.run()
+    wf.clock.now += timedelta(days=1)
+    (again,) = wf.wf.call_queue(50, wf.clock.now.astimezone(PT).date())
+    wf.run()
+    assert again.id == first.id and again.due_at > first.due_at
+    assert len(wf.crm.tasks) == 1
+
+
+def test_do_not_call_number_never_queued(wf):
+    cid = wf.started(do_not_call=True)
+    wf.approve(cid)
+    wf.reply(cid, "Yes, let's talk", read("meeting"))
+    wf.business_days(1)
+    assert wf.wf.call_queue(50, wf.clock.now.astimezone(PT).date()) == []
+    assert _calls(wf, cid) == []
+
+
+def test_logged_no_answer_changes_nothing(wf):
+    cid = wf.started()
+    wf.approve(cid)
+    wf.business_days(1)
+    wf.wf.call_queue(50, wf.clock.now.astimezone(PT).date())
+    wf.wf.on_call_outcome(cid, "no_answer")
+    wf.run()
+    assert wf.get(cid).state is State.WAITING
+    wf.clock.now += timedelta(hours=1)
+    assert wf.wf.call_queue(50, wf.clock.now.astimezone(PT).date()) == []
+    wf.business_days(3)
+    assert wf.draft(cid).step == 2  # email 2 arrived on time regardless of the call
+    assert len(wf.wf.call_queue(50, wf.clock.now.astimezone(PT).date())) == 1
+
+
+def test_late_call_booked_cancels_pending_draft(wf):
+    cid = wf.started()
+    wf.approve(cid)
+    wf.business_days(3)
+    pending = wf.draft(cid)
+    wf.wf.on_call_outcome(cid, "booked", starts_at=datetime(2027, 2, 18, 10, tzinfo=PT))
+    wf.run()
+    assert wf.get(cid).state is State.BOOKED
+    assert {m.id: m.status for m in wf.messages(cid)}[pending.id] == "cancelled"
+    assert wf.wf.approve(pending.id, "U1") == "already_cancelled"
+
+
+def test_call_booked_without_time_keeps_asking(wf):
+    cid = wf.started()
+    wf.approve(cid)
+    wf.wf.on_call_outcome(cid, "booked")
+    wf.run()
+    assert len(wf.chat.booking_cards) == 1
+    wf.business_days(1)
+    wf.business_days(1)
+    assert len(wf.chat.booking_cards) == 3
+    wf.wf.confirm_booking(cid, datetime(2027, 2, 19, 10, tzinfo=PT), "U1")
+    wf.business_days(2)
+    assert len(wf.chat.booking_cards) == 3 and len(wf.crm.deals) == 1
+
+
+def test_out_of_office_in_conversation_never_restarts_sequence(wf):
+    cid = wf.started()
+    wf.approve(cid)
+    wf.reply(cid, "Tell me more", read("question"))
+    wf.approve(cid)
+    wf.reply(cid, "I'm away until Feb 22", read("out_of_office", resume_on=date(2027, 2, 22)))
+    wf.business_days(10)
+    assert wf.get(cid).state in (State.CONVERSING, State.ENDED)
+    assert [m.step for m in wf.messages(cid, direction="out") if m.step] == [1]
+
+
+def test_january_date_read_in_december_is_next_year(session_factory):
+    h = Harness(session_factory)
+    h.clock.now = datetime(2026, 12, 28, 10, tzinfo=PT).astimezone(UTC)
+    cid = h.started()
+    h.reply(cid, "Back Jan 5", read("out_of_office", resume_on=date(2026, 1, 5)), thread=False)
+    c = h.get(cid)
+    assert c.state is State.PAUSED and c.resume_at.astimezone(PT).date() == date(2027, 1, 6)
+
+
+def test_cancelled_step_can_be_redrafted_after_resume(wf):
+    cid = wf.started()
+    wf.approve(cid)
+    wf.business_days(3)
+    old = wf.draft(cid)
+    wf.reply(cid, "Out until Feb 17", read("out_of_office", resume_on=date(2027, 2, 17)))
+    assert {m.id: m.status for m in wf.messages(cid)}[old.id] == "cancelled"
+    wf.business_days(4)
+    new = wf.draft(cid)
+    assert new.step == 2 and new.idempotency_key == old.idempotency_key and new.id != old.id
+
+
+def test_referral_drafts_an_intro(wf):
+    cid = wf.started()
+    wf.approve(cid)
+    wf.reply(
+        cid, "Talk to Priya instead", read("referral", referred_name="Priya", referred_email="priya@test.com")
+    )
+    with wf.sf() as s:
+        priya = s.scalars(select(Contact).where(Contact.email == "priya@test.com")).one()
+    assert priya.role == "side" and wf.draft(priya.id).step == 1
+    assert wf.draft(cid).answers_message_id is not None  # the thank-you
+
+
+def test_referral_to_suppressed_colleague_never_drafts(wf):
+    wf.wf.opt_out("priya@test.com", "email", "U1")
+    cid = wf.started()
+    wf.approve(cid)
+    wf.reply(
+        cid, "Talk to Priya instead", read("referral", referred_name="Priya", referred_email="priya@test.com")
+    )
+    with wf.sf() as s:
+        assert not s.scalars(select(Contact).where(Contact.email == "priya@test.com")).first()
+    assert any("priya@test.com" in a for a in wf.chat.alerts)
+
+
+def test_sensitive_question_gets_a_human_not_a_draft(wf):
+    cid = wf.started()
+    wf.approve(cid)
+    wf.reply(cid, "Are you a bot?", read("sensitive"))
+    assert wf.get(cid).state is State.HUMAN_HOLD
+    assert wf.messages(cid, status="draft") == [] and wf.chat.decision_cards
+
+
+def test_deletion_request_also_suppresses(wf):
+    cid = wf.started()
+    wf.approve(cid)
+    wf.reply(cid, "Where did you get my email? Delete my data.", read("sensitive"))
+    assert wf.get(cid).state is State.SUPPRESSED
+
+
+def test_unclear_reply_asks_daily(wf):
+    cid = wf.started()
+    wf.approve(cid)
+    wf.reply(cid, "no", read("question", confidence=0.4))
+    assert wf.get(cid).state is State.HUMAN_HOLD
+    wf.business_days(1)
+    assert len([d for d in wf.chat.decision_cards if d[1] == "reply"]) == 2
+    wf.wf.decide(cid, "continue", "U1")
+    wf.business_days(3)
+    assert wf.draft(cid).step == 2
+
+
+def test_reply_from_suppressed_person_alerts_only(wf):
+    cid = wf.started()
+    wf.approve(cid)
+    wf.wf.opt_out("dana@test.com", "email", "U1")
+    wf.reply(cid, "Wait, actually I'm interested", read("question"))
+    assert wf.reader.calls == [] and wf.messages(cid, status="draft") == []
+    assert any("suppressed" in a for a in wf.chat.alerts)
+    assert len(wf.messages(cid, direction="in")) == 1
+
+
+def test_send_recorded_after_reply_race(wf):
+    cid = wf.started()
+    wf.wf.approve(wf.draft(cid).id, "U1")
+    wf.run(deliver=False)
+    wf.reply(cid, "Tell me more", read("question"), thread=False, run=False)
+    wf.run(deliver=False)
+    assert wf.get(cid).state is State.CONVERSING
+    wf.deliver()
+    wf.run()
+    c = wf.get(cid)
+    assert c.state is State.CONVERSING and c.step == 1
+    assert wf.messages(cid, direction="out", step=1)[0].status == "sent"
+    assert [j for j in wf.pending_jobs(contact_id=cid) if j.kind == "follow_up"] == []
+
+
+def test_call_task_timeout_then_retry_creates_one_task(wf):
+    cid = wf.started()
+    wf.approve(cid)
+    wf.crm.timeout_after_create = True
+    wf.reply(cid, "Yes, let's talk", read("meeting"))
+    wf.advance(minutes=2)
+    assert len(wf.crm.tasks) == 1
+    (task,) = _calls(wf, cid)
+    assert task.external_id == next(iter(wf.crm.tasks))
+
+
+def test_auto_reply_changes_nothing(wf):
+    cid = wf.started()
+    wf.approve(cid)
+    wf.business_days(3)
+    pending = wf.draft(cid)
+    wf.reply(cid, "Your ticket #4411 has been received.", read("auto_reply"))
+    assert wf.get(cid).state is State.AWAITING_APPROVAL and wf.draft(cid).id == pending.id
+    wf.approve(cid)
+    assert len(wf.mailer.sends) == 2
+
+
+def test_auto_reply_in_conversation_keeps_the_quiet_timer(wf):
+    cid = wf.started()
+    wf.approve(cid)
+    wf.reply(cid, "Tell me more", read("question"))
+    wf.approve(cid)
+    wf.reply(cid, "Thanks, your message was received.", read("auto_reply"))
+    wf.business_days(2)
+    assert wf.draft(cid).idempotency_key.startswith("nudge:")

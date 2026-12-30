@@ -13,7 +13,7 @@ import re
 from collections.abc import Callable
 from datetime import UTC, date, datetime, time, timedelta
 
-from sqlalchemy import exists, func, select, update
+from sqlalchemy import exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
@@ -221,11 +221,12 @@ class Workflow:
         today = self.now().astimezone(PT).date()
         if co.rest_until and co.rest_until > today:
             return datetime.combine(co.rest_until, time(9), PT).astimezone(UTC)
+        referrer = int(c.state_reason.split(":")[1]) if (c.state_reason or "").startswith("referral:") else 0
         engaged = s.scalar(
             select(
                 exists().where(
                     Contact.company_id == c.company_id,
-                    Contact.id != c.id,
+                    Contact.id.not_in((c.id, referrer)),
                     Contact.state.in_((State.CONVERSING, State.HUMAN_HOLD)),
                 )
             )
@@ -705,7 +706,7 @@ class Workflow:
             if cat == "firm_no":
                 co.rest_until = self.now().astimezone(PT).date() + timedelta(days=90)
         elif cat == "out_of_office":
-            self._out_of_office(s, c, r)
+            self._out_of_office(s, c, m, r)
         elif cat == "check_back":
             self._check_back(s, c, m, r)
         elif cat in ENGAGED:
@@ -730,7 +731,7 @@ class Workflow:
                 return None
         return d if (d - today).days <= 180 else None
 
-    def _out_of_office(self, s: Session, c: Contact, r: ReplyRead) -> None:
+    def _out_of_office(self, s: Session, c: Contact, m: Message, r: ReplyRead) -> None:
         back = self._normalize_date(r.resume_on)
         if back:
             resume_at = add_business_days(datetime.combine(back, time(9), PT), 1, self.settings)
@@ -749,13 +750,8 @@ class Workflow:
             self._job(
                 s, "resume", run_at=resume_at, contact_id=c.id, kind="sequence", token=resume_at.isoformat()
             )
-        elif c.state is State.CONVERSING:
-            anchor = s.scalar(
-                select(func.max(Message.id)).where(
-                    Message.contact_id == c.id, Message.direction == "out", Message.status == "sent"
-                )
-            )
-            self._job(s, "quiet", run_at=resume_at, contact_id=c.id, anchor=anchor or 0)
+        elif c.state is State.CONVERSING:  # only the quiet timer moves
+            self._job(s, "quiet", run_at=resume_at, contact_id=c.id, anchor=m.id)
         elif c.state is State.HUMAN_HOLD:
             self._job(
                 s, "decision_reminder", run_at=resume_at, contact_id=c.id, reason=c.open_decision, text=""
@@ -822,6 +818,7 @@ class Workflow:
             email=email,
             role="side",
             max_step=2,
+            state_reason=f"referral:{c.id}",
             created_at=self.now(),
         )
         s.add(new)
@@ -895,8 +892,16 @@ class Workflow:
                 self._job(s, "draft", contact_id=c.id, step=c.step + 1)
 
     def _newer_reply(self, s: Session, cid: int, anchor: int) -> bool:
+        """A reply after `anchor` that is not an auto-reply. Unread replies count, to be safe."""
         return s.scalar(
-            select(exists().where(Message.contact_id == cid, Message.direction == "in", Message.id > anchor))
+            select(
+                exists().where(
+                    Message.contact_id == cid,
+                    Message.direction == "in",
+                    Message.id > anchor,
+                    or_(Message.category.is_(None), Message.category != "auto_reply"),
+                )
+            )
         )
 
     def _h_quiet(self, p: dict) -> None:
@@ -1056,11 +1061,11 @@ class Workflow:
                     candidates.append((CALL_ORDER[reason], -last.timestamp(), c, reason))
             urgent = [t for t in open_tasks if t.reason == "interested_reply"]
             others = sorted((t for t in open_tasks if t.reason != "interested_reply"), key=lambda t: t.due_at)
-            room = max(capacity - len(urgent) - len(others), 0)
+            room = max(capacity - len(others), 0)
             for _, _, c, reason in sorted(candidates, key=lambda x: (x[0], x[1]))[:room]:
                 others.append(self._call_task(s, c, reason, start_of_day))
             others.sort(key=lambda t: CALL_ORDER.get(t.reason, 9))
-            chosen = urgent + others[: max(capacity - len(urgent), 0)]
+            chosen = urgent + others[:capacity]
             s.flush()
             return chosen
 
