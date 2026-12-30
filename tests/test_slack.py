@@ -549,3 +549,13 @@ def test_booked_on_the_call_card_asks_for_a_time_and_never_guesses(sh):
     submit_time(sh, cid, WHEN)
     sh.run()
     assert len(sh.crm.deals) == 1 and sh.crm.deals[0]["starts_at"] == WHEN
+
+
+def test_change_time_after_booking_does_not_move_it_or_make_a_second_one(sh):
+    cid, card = booking_card(sh)
+    sh.click("booking_confirm", f"{cid}|{int(WHEN.timestamp())}", card=card)
+    sh.run()
+    submit_time(sh, cid, WHEN + timedelta(days=2), user=OWNER)
+    sh.run()
+    assert len(sh.crm.deals) == 1 and sh.crm.deals[0]["starts_at"] == WHEN
+    assert any(f"Already booked for Wed Feb 17, 10:00 AM PT by <@{APPROVER}>" in u for u in sh.updates())
