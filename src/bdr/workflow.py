@@ -54,7 +54,6 @@ TEMPORARY_BLOCKERS = {
 }
 STOPPING_BLOCKERS = {"suppressed", "do_not_contact", "recipient_not_allowed"}
 UNSENT = ("draft", "approved")
-LIVE_OUT = ("draft", "approved", "sending", "queued", "needs_human")
 # Timers that belong to one contact and die with its sequence. Outside actions (CRM, chat) always run.
 TIMER_KINDS = (
     "draft",
