@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from bdr.adapters.chat import FakeChat, SlackChat
 from bdr.adapters.crm import FakeCrm
+from bdr.adapters.gmail import GmailMailer
 from bdr.adapters.hubspot import HubSpotCrm
 from bdr.adapters.mailer import FakeMailer
 from bdr.agents.llm import Llm
@@ -33,8 +34,9 @@ def build_handlers(
     now: datetime | None = None,
 ) -> dict[str, Handler]:
     """The real workflow with the Claude writer and reader. Cards go to Slack when SLACK_BOT_TOKEN is set,
-    and records to HubSpot when HUBSPOT_TOKEN is set (refusing to start on a wrong account). Smartlead is
-    still a fake until Task 9, so no email leaves this process."""
+    records to HubSpot when HUBSPOT_TOKEN is set, and email through Gmail when GMAIL_REFRESH_TOKENS is set
+    (each refusing to start on a wrong account). Without Gmail tokens the mailer is a fake and no email
+    leaves this process."""
     settings = settings or get_settings()
     if settings.mode != "proof":
         raise RuntimeError("Live mode needs the real adapters (plan 1, Tasks 7 to 9). Refusing to start.")
@@ -49,7 +51,9 @@ def build_handlers(
     token = settings.slack_bot_token.get_secret_value()
     chat = SlackChat(WebClient(token=token), settings) if token else FakeChat()
     crm = HubSpotCrm(settings, company) if settings.hubspot_token.get_secret_value() else FakeCrm()
-    wf = Workflow(factory, FakeMailer(), crm, chat, writer, reader, settings)
+    gmail = settings.gmail_refresh_tokens.get_secret_value()
+    mailer = GmailMailer(settings, company) if gmail else FakeMailer()
+    wf = Workflow(factory, mailer, crm, chat, writer, reader, settings)
     wf.ensure_schedules(now)
     return {**wf.handlers(), **chat_action_handlers(wf, chat)}
 

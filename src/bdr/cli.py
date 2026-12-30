@@ -1,4 +1,5 @@
 """Commands. `hubspot-setup` prepares the HubSpot test account.
+`gmail-login <inbox>` signs one sending inbox in (on a laptop); `gmail-check` checks every listed inbox.
 `demo --email <inbox>` creates Dana at Northlake with a new-office trigger and starts her.
 The worker then drafts email 1 with the real writer and posts the approval card."""
 
@@ -70,17 +71,50 @@ def hubspot_setup(settings: Settings | None = None) -> str:
     return setup(HubSpotCrm(settings, load_company(settings.company)))
 
 
+def gmail_check(settings: Settings | None = None, http=None) -> str:
+    """Each listed inbox has a token that signs in as that inbox, on the company's sender domains and never
+    on a protected one."""
+    from bdr.adapters.gmail import GmailMailer
+    from bdr.company import load_company
+
+    settings = settings or get_settings()
+    company = load_company(settings.company)
+    GmailMailer(settings, company, client=http)  # refuses on any problem
+    lines = [f"ok  {i.email}  (up to {i.daily_limit} emails a day)" for i in company.sending_inboxes]
+    return "\n".join(lines)
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="bdr")
     sub = parser.add_subparsers(dest="command", required=True)
     d = sub.add_parser("demo", help="start a test contact; the worker drafts email 1 and posts the card")
     d.add_argument("--email", required=True)
     sub.add_parser("hubspot-setup", help="create this project's HubSpot fields and pipeline; print the IDs")
+    g = sub.add_parser(
+        "gmail-login", help="sign one sending inbox in; saves its token to .env, never prints it"
+    )
+    g.add_argument("inbox")
+    sub.add_parser("gmail-check", help="check that every sending inbox signs in and is on our domains")
     args = parser.parse_args(argv)
     if args.command == "demo":
         print(demo(args.email))
     elif args.command == "hubspot-setup":
         print(hubspot_setup())
+    elif args.command == "gmail-login":
+        from bdr.company import load_company
+        from bdr.gmail_login import login
+
+        settings = get_settings()
+        if load_company(settings.company).inbox(args.inbox) is None:
+            sys.exit(f"{args.inbox} is not under sending_inboxes in companies/{settings.company}.yaml.")
+        print(login(settings, args.inbox))
+    elif args.command == "gmail-check":
+        from bdr.adapters.gmail import GmailRefused
+
+        try:
+            print(gmail_check())
+        except GmailRefused as e:
+            sys.exit(f"Problem: {e}")
 
 
 if __name__ == "__main__":

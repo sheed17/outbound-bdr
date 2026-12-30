@@ -47,6 +47,7 @@ class Company(_Row, Base):
     rest_until: Mapped[date | None] = mapped_column(
         Date
     )  # after a firm no, nobody here is emailed until then
+    sender: Mapped[str | None] = mapped_column(String(320))  # everyone here hears from this one inbox
 
 
 class Trigger(_Row, Base):
@@ -82,6 +83,7 @@ class Contact(_Row, Base):
     hubspot_id: Mapped[str | None] = mapped_column(String(64))
     open_decision: Mapped[str | None] = mapped_column(String(32))  # a card is waiting on a person
     soft_nos: Mapped[int] = mapped_column(Integer, default=0)
+    sender: Mapped[str | None] = mapped_column(String(320))  # the inbox this contact hears from, for life
 
 
 MESSAGE_STATUSES = ("draft", "approved", "sending", "queued", "sent", "cancelled", "received", "needs_human")
@@ -113,6 +115,9 @@ class Message(_Row, Base):
     sent_at: Mapped[datetime | None] = mapped_column(Utc)
     read: Mapped[dict[str, Any] | None] = mapped_column(Json)  # the reply reader's result, for inbound mail
     template: Mapped[str | None] = mapped_column(String(64))  # e.g. "john-1a@v1": the approved wording used
+    sender: Mapped[str | None] = mapped_column(String(320), index=True)  # the inbox it went out from
+    rfc822_id: Mapped[str | None] = mapped_column(String(400))  # the email's own Message-ID header
+    dispatched_at: Mapped[datetime | None] = mapped_column(Utc)  # handed to the mailer; counts to the cap
 
 
 class CallTask(_Row, Base):

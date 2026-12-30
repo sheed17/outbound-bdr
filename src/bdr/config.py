@@ -1,5 +1,6 @@
 """Settings from the environment. One field per line of .env.example."""
 
+from datetime import date
 from functools import lru_cache
 from typing import Literal
 
@@ -35,9 +36,10 @@ class Settings(BaseSettings):
     hubspot_token: SecretStr = SecretStr("")
     hubspot_portal_id: str = ""
 
-    smartlead_api_key: SecretStr = SecretStr("")
-    smartlead_campaign_id: str = ""
-    smartlead_webhook_secret: SecretStr = SecretStr("")
+    gmail_client_id: str = ""
+    gmail_client_secret: SecretStr = SecretStr("")
+    gmail_refresh_tokens: SecretStr = SecretStr("")  # JSON: {"inbox@domain": "refresh token"}
+    gmail_trial_ends: date | None = None
 
     socrata_app_token: SecretStr = SecretStr("")
     tavily_api_key: SecretStr = SecretStr("")

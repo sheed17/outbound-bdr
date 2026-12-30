@@ -9,7 +9,7 @@ product_facts:
   - Runs on a standard outlet and a standard water line
   - Free tasting on site, about 30 minutes
 sender_name: Rasheed
-sender_domains: [CHANGE_ME.com]
+sender_domains: [deskpour.work, trydeskpour.work]   # the first is the main domain; both send
 signoff:                    # the last line of every email
   name: Rasheed Samady
   title: BDR
@@ -24,6 +24,9 @@ hubspot:                    # from `bdr.cli hubspot-setup` on the Deskpour Proof
   ae_owner_id: "108965953"
   agent_owner_id: ""
   contact_lead_source: "Outbound BDR"
+sending_inboxes:            # new contacts go to the least-used one; everyone at a company shares one
+  - {email: rasheed@deskpour.work, daily_limit: 20}
+  - {email: rasheed@trydeskpour.work, daily_limit: 20}
 approved_customer_names: []   # customers we may name in an email
 do_not_pitch: []            # company names or domains never to contact
 outsourced_employers: [CBRE, JLL, Cushman & Wakefield, ISS, Sodexo, Compass Group, Aramark, Canteen]
