@@ -77,6 +77,8 @@
 
 - 2026-12-30: Rule 1 changed by Rasheed. Each action has an autonomy level, `approve` or `auto`. On `auto` ALF sends cold emails, follow-ups and replies it's sure about, and books a clear free time, handing off to a BDR when a person is needed. Auto runs in the Deskpour proof; in live mode every action starts on `approve` until John agrees in writing. ALLOWED_RECIPIENTS, the daily cap, opt-outs and the pause command always apply. The `approve`/`auto` setting is brought forward from plan 4 Task 7; the rest of that task stays there.
 
+- 2026-12-30: Autonomy is the `AUTONOMY` setting (`first_email`, `follow_up`, `reply`, `booking`; empty means all `approve`), a worker variable for now; plan 4 Task 7 later moves it to an admin-changed table with the bar and review sample. On `auto`, ALF records its own approval (`decided_by=auto`, so later approval stats can leave it out), posts one line in Slack naming the person and company, and the send runs every existing check. Replies go by themselves only for question, soft no, referral and check-back, at 90% confidence or more, with no money or terms in their words. Meeting replies wait for calendar booking, which `booking=auto` will cover.
+
 ## For later (logged 2026-12-29, not built)
 
 - Trigger lines open with few words: mostly "Congrats on", "Heard" and "Saw". Revisit variety once real triggers flow.

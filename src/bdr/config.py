@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     demo_mode: bool = False
     database_url: str = "postgresql+psycopg://bdr:bdr@localhost:5433/bdr"
     allowed_recipients: str = ""
+    autonomy: str = ""  # rule 1: e.g. "first_email=auto,follow_up=auto"; unlisted actions are `approve`
 
     anthropic_api_key: SecretStr = SecretStr("")
     writer_model: str = "claude-opus-5-6"
@@ -67,6 +68,11 @@ class Settings(BaseSettings):
                 raise ValueError("live mode cannot run as the made-up company")
             if self.demo_mode:
                 raise ValueError("DEMO_MODE is refused in live mode")
+        from bdr.autonomy import parse_levels
+
+        levels = parse_levels(self.autonomy)
+        if self.mode == "live" and "auto" in levels.values():
+            raise ValueError("live mode starts every action on approve until John agrees in writing")
         return self
 
     @property

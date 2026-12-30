@@ -75,6 +75,9 @@ How this system can break and what it must do instead. From a stress test of all
 | 109 | The reply draft for an interested reply fails | Its call task still gets its own call card, so the call isn't lost from Slack | Reply cards |
 | 110 | Someone books from the reply card before sending the answer | The booking is told in the card's thread; the card keeps its Send button | Reply cards |
 | 111 | A meeting reply asks for a phone number, treats the time as settled, or names a time with no time zone | The writer's code rules reject it and it is redrafted | Reply cards |
+| 112 | An action is on `auto` while sending is paused, an address isn't allowed, the inbox is at its cap, or the person opted out | The draft is approved as `auto`, but the send runs every check and waits, stops or is blocked exactly as for a person's click | Autonomy |
+| 113 | On `auto`, a reply asks about price, cost, contract or terms, objects, wants to meet, or was read with under 90% confidence | It is handed to a person as a reply card with the suggested answer; nothing is sent by itself | Autonomy |
+| 114 | `AUTONOMY` has a typo or live mode is started with an `auto` | The process refuses to start and names the problem | Autonomy |
 | 99 | Two coworkers are contacted on the same day | Both get the company's inbox, never two different addresses | P1 T9 |
 | 100 | A send times out or Gmail answers 5xx | Search Sent by our Message-ID, then by recipient and subject; one match is sent, none or two go to a person | P1 T9 |
 | 98 | A Gmail refresh token stops working (password change, revoked, 6 months unused) | That inbox stops sending and polling and alerts; the other inbox carries on | P1 T9 |

@@ -26,6 +26,7 @@ from bdr.adapters.mailer import InboundEmail, Mailer, MailEvent, MailRejected
 from bdr.agents.llm import DraftFailed, ModelCapReached
 from bdr.agents.reply_reader import Reader, ReplyRead
 from bdr.agents.writer import Writer, same_opener
+from bdr.autonomy import action_for, level_for, sure_enough_to_send
 from bdr.clock import (
     PT,
     add_business_days,
@@ -433,6 +434,17 @@ class Workflow:
                 self._fire(s, c, Event.DRAFTED)
             self._post_draft(s, c, m, nudge_at=add_business_days(now, 1, self.settings), kind="nudge_draft")
 
+    def _goes_by_itself(self, s: Session, m: Message) -> bool:
+        """Rule 1: on `auto` ALF approves its own draft. A reply only when it is sure about it."""
+        action = action_for(m)
+        if level_for(self.settings, action) != "auto":
+            return False
+        if action != "reply":
+            return True
+        theirs = s.get(Message, m.answers_message_id)
+        r = ReplyRead.model_validate(theirs.read) if theirs is not None and theirs.read else None
+        return sure_enough_to_send(r, strip_ours(new_text(theirs.body or ""), self.company) if theirs else "")
+
     def _draft_failed(self, cid: int, wanted: State, e: DraftFailed, what: str) -> None:
         """The writer could not meet the rules. A person decides: redraft, or stop."""
         with self.sf.begin() as s:
@@ -456,6 +468,16 @@ class Workflow:
             )
 
     def _post_draft(self, s: Session, c: Contact, m: Message, nudge_at: datetime, kind: str) -> None:
+        if self._goes_by_itself(s, m):
+            self._record_approval(s, c, m, "auto", self.now())
+            who = " ".join(x for x in (c.first_name, c.last_name) if x)
+            at = s.get(Company, c.company_id).name
+            if m.answers_message_id is None:
+                self._alert(s, f"Sending email {m.step} to {who} at {at} automatically.")
+            else:
+                kind_read = (s.get(Message, m.answers_message_id).read or {}).get("category", "reply")
+                self._alert(s, f"Answered {who} at {at} automatically ({kind_read.replace('_', ' ')}).")
+            return
         self._job(s, "card_approval", dedupe=f"card:{m.id}:0", message_id=m.id)
         self._job(s, "expire_draft", run_at=m.expires_at, contact_id=c.id, message_id=m.id)
         self._job(s, kind, run_at=nudge_at, contact_id=c.id, message_id=m.id)
@@ -528,21 +550,27 @@ class Workflow:
                 if problems := copy_problems(body, cold=m.answers_message_id is None, company=self.company):
                     return "copy_problems:" + ",".join(problems)
                 original, m.body = m.body, body
-            approval = Approval(
-                message_id=m.id,
-                decision="approved",
-                decided_by=by,
-                original_body=original,
-                seconds_open=(now - m.created_at).total_seconds(),
-                created_at=now,
-            )
-            s.add(approval)
-            m.status = "approved"
-            s.flush()
-            if m.answers_message_id is None and c.state is State.AWAITING_APPROVAL:
-                self._fire(s, c, Event.APPROVED)
-            self._job(s, "send", dedupe=f"send:{approval.id}", contact_id=c.id, message_id=m.id)
+            self._record_approval(s, c, m, by, now, original)
             return "approved"
+
+    def _record_approval(
+        self, s: Session, c: Contact, m: Message, by: str, now: datetime, original: str | None = None
+    ) -> None:
+        """Approved by a person, or by ALF itself (`by="auto"`). The send still runs every check."""
+        approval = Approval(
+            message_id=m.id,
+            decision="approved",
+            decided_by=by,
+            original_body=original,
+            seconds_open=(now - m.created_at).total_seconds(),
+            created_at=now,
+        )
+        s.add(approval)
+        m.status = "approved"
+        s.flush()
+        if m.answers_message_id is None and c.state is State.AWAITING_APPROVAL:
+            self._fire(s, c, Event.APPROVED)
+        self._job(s, "send", dedupe=f"send:{approval.id}", contact_id=c.id, message_id=m.id)
 
     def reject(self, message_id: int, by: str) -> str:
         now = self.now()
