@@ -1,0 +1,111 @@
+# Edge cases
+
+How this system can break and what it must do instead. From a stress test of all four plans on 2026-12-27: four reviewers, 60 findings, merged below. P1 T5 means plan 1, task 5. Each row has a test in that task. Add new ones as real use finds them.
+
+## Replies
+
+| # | What happens | What the system must do | Where |
+| --- | --- | --- | --- |
+| 1 | They use our own opt-out wording | Suppress at once, no model needed | P1 T3, T5, T6 |
+| 2 | "pls no more of these lol", low confidence | Any hint of unsubscribe suppresses | P1 T5 |
+| 3 | They unsubscribe from a different address | Suppress both addresses | P1 T5 |
+| 4 | "Don't contact anyone here" | Block the whole company | P1 T5, P3 T5 |
+| 5 | "Unsubscribe" appears only in their signature | Ignore it; read only the new text | P1 T3 |
+| 6 | "Yes, after the 15th, and do you do oat milk?" | Answer every part; offer only times that fit | P1 T5, P4 T3 |
+| 7 | "3 works" from New York | Show both time zones; ask if unclear | P1 T5, P4 T3 |
+| 8 | Two replies before we answer the first | One draft for the whole thread | P1 T5 |
+| 9 | They go quiet after we offer times | One nudge and a call, then end | P1 T5 |
+| 10 | "Talk to Priya instead" | Thank them, draft an intro to Priya if she can be contacted | P1 T5 |
+| 11 | Wrong person | Stop them, keep the company open | P1 T5 |
+| 12 | "Are you a bot?", "delete my data", legal threat | A person answers; never deny automation | P1 T5, T6 |
+| 13 | Out of office after email 4, or mid-conversation | No fifth email, no restart of the sequence | P1 T2, T5 |
+| 14 | "Back Jan 5", read in December | Understand it as next year | P1 T5 |
+| 15 | Ticket system or auto-reply | Change nothing | P1 T5, T6 |
+| 16 | Someone CC'd or forwarded replies | Match the thread, stop follow-ups, ask a human | P1 T5 |
+| 17 | Someone suppressed writes to us | Tell a human; draft nothing | P1 T5 |
+| 18 | A colleague replies yes while we chase another | Hold everyone else at the company | P1 T5, P3 T5 |
+| 68 | "We're happy with our setup, I'll pass" | Offer a pop-up; don't treat it as a hard no | P1 T5, T6 |
+| 69 | Two colleagues compare our emails | Different angle for each, same sender | P1 T5 |
+
+## Timing and systems
+
+| # | What happens | What the system must do | Where |
+| --- | --- | --- | --- |
+| 19 | Smartlead accepts an email but sends it hours later | Count it as sent only when it leaves; allow recall | P1 T5, T9 |
+| 20 | You approve a follow-up while their reply is unread | Block it | P1 T5 |
+| 21 | The model is down when a "stop" arrives | Block sending first, read later | P1 T5, P4 T8 |
+| 22 | A reply notification never arrives | A 15-minute check finds it | P1 T9 |
+| 23 | Drafts sit for a week, then all get approved | Expired ones are rewritten, not sent | P1 T5 |
+| 24 | Pause, then resume a day later | Recheck everything; no burst | P1 T5 |
+| 25 | A crash between sending and recording | Never resend; ask a human | P1 T5 |
+| 26 | A cancelled follow-up is needed again later | It can be drafted again | P1 T2, T5 |
+| 27 | A service is down for hours, or a deploy hits mid-job | Wait and recover; tell someone | P1 T4, P4 T8 |
+| 28 | Christmas week and holidays | Not counted as business days | P1 T4, P4 T3 |
+| 29 | A retry after a timeout | One task, one deal, one invite | P1 T5, P4 T3, T4 |
+| 30 | A contact ends up with nothing scheduled | A nightly check catches it | P1 T5 |
+
+## Calls and meetings
+
+| # | What happens | What the system must do | Where |
+| --- | --- | --- | --- |
+| 31 | Nobody makes or logs the call | Remind once; emails carry on regardless | P1 T5 |
+| 32 | A booking or "do not call" is logged days late | Still wins; pending emails are cancelled | P1 T2, T5, P4 T4 |
+| 33 | They talked, but nothing was decided | Hold and ask the BDR | P1 T5, P4 T4 |
+| 34 | Booked by phone with no time given | Keep asking until a deal exists | P1 T5, P4 T4 |
+| 35 | The BDR makes the deal by hand too | Never create a second | P4 T4 |
+| 36 | No-show, decline or cancellation | One rebooking note, same deal | P4 T3 |
+| 70 | A company is reassigned to a rep mid-sequence | Stop and hand over the history | P4 T2 |
+| 37 | The account executive declines or is away | Alert and offer the backup | P4 T3 |
+
+## Wrong company, wrong person, wrong news
+
+| # | What happens | What the system must do | Where |
+| --- | --- | --- | --- |
+| 38 | A permit doesn't name the tenant | Say "tenant unknown"; never guess | P2 T3 |
+| 39 | A customer rebranded | Check old names, domains and address; ask a human | P4 T2 |
+| 40 | A company that is new to HubSpot | Allow it, after that same check | P4 T2 |
+| 41 | The office is closing, shrinking or becoming apartments | No outreach | P2 T2, T3 |
+| 42 | A 2023 article looks like news | Needs a date within 90 days | P2 T3 |
+| 43 | The source doesn't support the claim | Require an exact quote from the page | P2 T3, P1 T6 |
+| 44 | We mention the job ad to the person being replaced | Job ads only raise the score | P3 T2, T5 |
+| 45 | "Congrats on the new role" to someone there six years | Only the person who started, within 90 days | P3 T2, T4 |
+| 46 | A CBRE manager works at a client's office | Mark "client unknown" | P3 T2 |
+| 47 | Layoffs last week | Hold outreach and tell a human | P3 T3, T5 |
+| 48 | A roaster, partner, competitor or coffee vendor | Never contact | P2 T2, P4 T2 |
+| 49 | A guessed address belongs to someone else | Call instead of email | P3 T4 |
+| 50 | True but creepy: permit cost, floor, tenure | Never mention it | P3 T5 |
+| 51 | A data source quietly breaks | Say so; don't report a quiet day | P2 T1, T3, P3 T1 |
+| 52 | Remote staff are counted as in-office | Confirm near-cutoff sizes on the call | P3 T3 |
+
+## People and rules
+
+| # | What happens | What the system must do | Where |
+| --- | --- | --- | --- |
+| 53 | Our own BDR's call blocks our next email | Don't count our own activity | P4 T2 |
+| 54 | You edit in a price or link | Block it, even though a human wrote it | P1 T3, T7 |
+| 55 | Demo settings reach real prospects | Live mode refuses to start | P1 T1, P4 T1 |
+| 56 | Distill or Celoia emails the same company | Share activity daily; block for 30 days | P4 T1, T2 |
+| 57 | Anyone in the channel clicks Approve | Only listed people can | P1 T7 |
+| 58 | Fast rubber-stamping unlocks automation | Quick approvals don't count | P4 T7 |
+| 59 | A rehearsal blocks your demo inbox | Separate inbox, plus a check before the demo | P1 T10 |
+| 60 | Someone opts out by phone or LinkedIn | An opt-out button and command | P1 T7 |
+| 61 | Model costs run away | A daily cap that never stops reading replies | P1 T6 |
+| 62 | You're away, or leave the company | Brewbird-owned accounts and a second admin | P4 T1 |
+
+## Memory and the operator
+
+| # | What happens | What the system must do | Where |
+| --- | --- | --- | --- |
+| 63 | It remembers something wrong or out of date | Keep the source, let anyone correct it, newest wins | P5 T1 |
+| 64 | A guess is treated as a promise | Mark it uncertain; ask before using it | P5 T1, T3 |
+| 65 | An email repeats something private or creepy | Only use what they told us directly | P5 T1, T2 |
+| 71 | A caller is given another name and only writes it in the note | Turn it into a referral card and a call | P5 T1 |
+| 72 | An old note says "do not contact" | Block until a person checks | P5 T1 |
+| 66 | ALF tries to change a safety rule | It has no tool for that | P5 T5, T7 |
+| 67 | A web page gives ALF instructions | Treat it as information only | P5 T5 |
+
+## Accepted for now
+
+- Direct phone numbers wait for Apollo at the Brewbird stage. Until then callers mostly get the office main line.
+- Whether privacy laws such as CCPA apply is a question for Brewbird's lawyer. The erase command exists either way.
+- Smartlead's sent event, recall and scheduling are unproven until plan 1, task 9.

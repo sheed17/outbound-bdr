@@ -1,0 +1,24 @@
+# The made-up company used for the proof. Change these to match the domain you buy.
+# Search the name first: it must not belong to a real business.
+name: CHANGE_ME Coffee
+slug: demo
+pitch: We bring café-quality coffee from local roasters into the office, ground fresh in 60 seconds.
+phase_3_pitch: Our brewer gives your team barista-quality coffee in 60 seconds without leaving the office.
+product_facts:
+  - Coffee is ground fresh and ready in about 60 seconds
+  - Runs on a standard outlet and a standard water line
+  - Free tasting on site, about 30 minutes
+sender_name: Rasheed
+sender_domains: [CHANGE_ME.com]
+postal_address: CHANGE_ME   # an address you can really receive mail at, such as a PO box
+hubspot:                    # filled in by `bdr.cli hubspot-setup`
+  portal_id: ""
+  pipeline_id: ""
+  discovery_stage_id: ""
+  bdr_owner_id: ""
+  ae_owner_id: ""
+  agent_owner_id: ""
+approved_customer_names: []   # customers we may name in an email
+do_not_pitch: []            # company names or domains never to contact
+outsourced_employers: [CBRE, JLL, Cushman & Wakefield, ISS, Sodexo, Compass Group, Aramark, Canteen]
+quiet_days: ["2026-12-24..2027-01-01", "2027-01-18", "2027-02-15"]
