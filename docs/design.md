@@ -221,7 +221,7 @@ Autonomy is a setting per action, so trust can be raised one action at a time wi
 | --- | --- | --- |
 | Shadow | The agent decides and drafts; nothing is sent or written | All real accounts |
 | Approve | A human clicks before each send | Every email in the live pilot |
-| Auto | Sent at once, with a daily sample reviewed | Test inboxes only, until leadership agrees |
+| Auto | Done at once: cold emails, follow-ups, replies it's sure about, and booking a clear free time; hands off to a BDR when a person is needed | The Deskpour proof (every recipient is Rasheed's own inbox); live only after John agrees in writing |
 
 **Who the agent may work**
 

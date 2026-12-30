@@ -75,6 +75,8 @@
 
 - 2026-12-30: Reply cards, from the first live run. Meeting replies never ask for a phone number, name the meeting platform (`meeting_platform` in the company file, Google Meet for Deskpour) and promise the invite, never treat the time as settled, and state PT when the prospect gave no time zone. Code rejects drafts that break these (`reply@v2`). Slack shows one card per reply: who, the kind of reply in plain words, their new words only, the suggested answer and buttons, with Set the time for meeting replies, prefilled from the reader's `suggested_time`. The owner tag, inbox, why we wrote, the emails so far and the call task with its buttons go in the card's thread. Behaviour is unchanged: call tasks are still created in the database and HubSpot, and unmatched mail still reaches a person. The approval card is who, why (one line), the email and buttons.
 
+- 2026-12-30: Rule 1 changed by Rasheed. Each action has an autonomy level, `approve` or `auto`. On `auto` ALF sends cold emails, follow-ups and replies it's sure about, and books a clear free time, handing off to a BDR when a person is needed. Auto runs in the Deskpour proof; in live mode every action starts on `approve` until John agrees in writing. ALLOWED_RECIPIENTS, the daily cap, opt-outs and the pause command always apply. The `approve`/`auto` setting is brought forward from plan 4 Task 7; the rest of that task stays there.
+
 ## For later (logged 2026-12-29, not built)
 
 - Trigger lines open with few words: mostly "Congrats on", "Heard" and "Saw". Revisit variety once real triggers flow.

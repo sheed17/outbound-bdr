@@ -16,7 +16,7 @@
 - Proof mode uses `COMPANY=demo`, a made-up company. It emails only inboxes we own, or people who agreed to play prospects. Real prospects hear only from the real Brewbird.
 - No company name, product claim, address, domain, sender or HubSpot ID is hardcoded in `src/`. They come from `companies/<COMPANY>.yaml`.
 - In proof mode, never call Brewbird's real HubSpot portal (40006815), send from a brewbird.com, getbrewbird.com or trybrewbird.com address, or load real prospects.
-- No email leaves without a recorded human approval.
+- Each action has an autonomy level, `approve` (a person clicks first) or `auto` (ALF does it itself). Auto runs only in the Deskpour proof; live mode starts every action on `approve` until John agrees in writing. ALLOWED_RECIPIENTS, the daily cap, opt-outs and the pause command always apply.
 - Models return structured data. They never call Gmail, HubSpot or Slack.
 - Cold email: no links, no pricing, no emojis, no em dashes, at most 85 words before the opt-out footer.
 - Four emails at most to the main contact and two to each side contact, three business days apart. `DEMO_MODE=true` makes that 60 seconds.
