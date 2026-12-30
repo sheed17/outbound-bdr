@@ -63,6 +63,7 @@
   - Gmail replaces our Message-ID with its own (`<…@mail.gmail.com>`). We store Gmail's once the send is confirmed, and use it for `In-Reply-To`, `References` and bounce matching. So after a timeout the search for our own ID can't hit, and the search by recipient, subject and time is what finds the email. It did, for both inboxes.
   - A follow-up sent before any reply joined email 1's thread, on our side and in the recipient's Gmail.
   - Plain replies from the contact's address were picked up from both inboxes, in the right thread.
+  - Plus addresses: an email to `rsamady2+alf@gmail.com` answered from `rsamady2@gmail.com` was picked up in our thread and counts as that contact's.
   - A bounce to a missing address on our own domain came from mailer-daemon, in our thread, and quoted Gmail's ID for our email. A bounce from another company's mail server is untested and may look different; matching then falls back to the thread, and anything we can't place goes to a person.
   - Deliverability: the first `deskpour.work` follow-up went to spam and the `trydeskpour.work` email reached the inbox. Expected for new domains; no work planned for the proof.
 - 2026-12-30: A Gmail token that stops working no longer stops the worker. That inbox is listed as signed out; its email waits (rescheduled, using no retries) and the poll alerts once a day per inbox until `gmail-login` is run again. A token found dead during a send uses one retry before the wait starts. A token that signs in as the wrong account still refuses to start.
