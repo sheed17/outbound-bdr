@@ -42,7 +42,7 @@ How this system can break and what it must do instead. From a stress test of all
 | 19 | The sender accepts an email but we can't tell it left | Count it as sent only when Gmail confirms it; on a timeout search Sent, never resend; unsure goes to a person | P1 T5, T9 |
 | 20 | You approve a follow-up while their reply is unread | Block it | P1 T5 |
 | 21 | The model is down when a "stop" arrives | Block sending first, read later | P1 T5, P4 T8 |
-| 22 | A reply notification never arrives | A 15-minute check finds it | P1 T9 |
+| 22 | A reply notification never arrives | A 15-minute check (1 minute in demo mode) finds it | P1 T9 |
 | 23 | Drafts sit for a week, then all get approved | Expired ones are rewritten, not sent | P1 T5 |
 | 24 | Pause, then resume a day later | Recheck everything; no burst | P1 T5 |
 | 25 | A crash between sending and recording | Never resend; ask a human | P1 T5 |
@@ -63,7 +63,9 @@ How this system can break and what it must do instead. From a stress test of all
 | 94 | A prospect replies from another address, such as `dana@` for `dana+x@` | In our thread, the same mailbox without the `+tag` is theirs; anyone else goes to a person | P1 T9 |
 | 95 | Gmail's history ID expires between polls | Fall back to a dated search of the inbox, then reset | P1 T9 |
 | 96 | A bounce we can't tie to a contact | Alert a person; never guess | P1 T9 |
-| 97 | An inbox hits its daily limit | New contacts wait for the next day; replies and follow-ups in existing threads still go | P1 T9 |
+| 97 | An inbox hits its daily limit | Its email waits for the next day and a person is told once; follow-ups are reserved before new contacts; answers to replies still go | P1 T9 |
+| 99 | Two coworkers are contacted on the same day | Both get the company's inbox, never two different addresses | P1 T9 |
+| 100 | A send times out or Gmail answers 5xx | Search Sent by our Message-ID, then by recipient and subject; one match is sent, none or two go to a person | P1 T9 |
 | 98 | A Gmail refresh token stops working (password change, revoked, 6 months unused) | That inbox stops sending and polling and alerts; the other inbox carries on | P1 T9 |
 | 90 | The worker is down when someone types `/bdr pause` | The web sets the pause flag itself, so sending stops at once | P1 T7 |
 

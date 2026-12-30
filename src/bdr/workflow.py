@@ -4,12 +4,14 @@ Five rules:
 1. Lock first: every handler takes the contact row FOR UPDATE.
 2. Store, then block, then think: a reply is saved before any model call, and blocks sending until read.
 3. Accepted is not sent: after the mailer call a message is `queued`; only a sent event marks it `sent`.
+   A send that ends unclearly is looked for in Sent; if it isn't found, a person decides. Never resent.
 4. A new reply replaces old drafts: once classified, unsent messages are cancelled (not for auto-replies).
 5. Nobody is forgotten: every active contact has a future job, an open approval or an open decision card.
 """
 
 import logging
 import re
+import uuid
 from collections.abc import Callable
 from datetime import UTC, date, datetime, time, timedelta
 
@@ -35,7 +37,7 @@ from bdr.clock import (
 )
 from bdr.company import CompanyProfile, load_company
 from bdr.config import Settings
-from bdr.jobs import Handler, Reschedule, enqueue
+from bdr.jobs import Handler, Reschedule, ServiceDown, enqueue
 from bdr.models import (
     Approval,
     CallTask,
@@ -69,6 +71,8 @@ TEMPORARY_BLOCKERS = {
     "check_unavailable",
     "colleague_engaged",
     "company_resting",
+    "mail_poll_stale",
+    "inbox_daily_cap",
 }
 STOPPING_BLOCKERS = {"suppressed", "do_not_contact", "recipient_not_allowed"}
 UNSENT = ("draft", "approved")
@@ -118,7 +122,17 @@ CONTACT_LIMITS = {"main": 1, "side": 2}
 ACT_ALONE = ("unsubscribe", "sensitive", "firm_no", "wrong_person", "auto_reply")
 CALL_GAP_DAYS = 3
 MAX_UNANSWERED_CALLS = 5
+MAIL_POLL_EVERY = timedelta(minutes=15)
+DEMO_MAIL_POLL_EVERY = timedelta(minutes=1)  # demo mode: replies show up without a long wait
+MAIL_POLL_STALE = timedelta(minutes=60)  # a provider not heard from for this long stops cold sends
+TRIAL_WARNING_DAYS = 5
 CALL_ORDER = {"interested_reply": 1, "promised_date": 2, "top_company": 3, "follow_up": 4, "no_answer": 5}
+
+
+def mailbox(email: str) -> str:
+    """The mailbox an address delivers to: lowercased, with any "+tag" removed."""
+    local, _, domain = email.strip().lower().partition("@")
+    return f"{local.split('+', 1)[0]}@{domain}"
 
 
 class Workflow:
@@ -168,6 +182,7 @@ class Workflow:
             "crm_call_task": self._h_crm_call_task,
             "crm_deal": self._h_crm_deal,
             "nightly_check": self._h_nightly_check,
+            "mail_poll": self._h_mail_poll,
         }
 
     # ------------------------------------------------------------------ helpers
@@ -398,11 +413,12 @@ class Workflow:
             c = self._lock(s, cid)
             if c.state is not wanted or c.step + 1 != step:
                 return
+            self._assign_inbox(s, c)
             m = Message(
                 contact_id=cid,
                 direction="out",
                 step=step,
-                subject=draft.subject,
+                subject=(self._thread_subject(s, c.id) if step > 1 else None) or draft.subject,
                 body=body,
                 status="draft",
                 template=draft.template,
@@ -563,6 +579,9 @@ class Workflow:
                 m.status = "cancelled"  # the contact moved on since this was approved
                 return
             blockers = send_blockers(s, c, m, self.settings, company=self.company, now=now)
+            if not is_reply and self._poll_stale(s, now):
+                blockers.append("mail_poll_stale")
+            blockers += self._inbox_blockers(s, c, m, now)
             if not in_send_window(now, self.settings) and not is_reply:
                 blockers.append("outside_window")
             if not is_reply and (wait := self._company_waits(s, c)):
@@ -586,19 +605,33 @@ class Workflow:
             if temporary:
                 if "outside_window" in temporary:
                     raise Reschedule(next_send_slot(now, self.settings), "outside_window")
+                if "inbox_daily_cap" in temporary:
+                    with self.sf.begin() as own:  # its own transaction: the reschedule rolls this one back
+                        self._alert(
+                            own,
+                            f"{c.sender} reached its daily limit; email to {c.email} waits for tomorrow.",
+                            dedupe=f"inbox_cap:{c.sender}:{now.astimezone(PT).date()}",
+                        )
+                    raise Reschedule(next_send_slot(self._tomorrow(now), self.settings), "inbox_daily_cap")
                 raise Reschedule(now + timedelta(minutes=15), ",".join(temporary))
             thread_ref = self._thread_ref(s, c, m)
+            references = self._references(s, c, thread_ref) if thread_ref else []
+            m.sender = c.sender
+            m.rfc822_id = m.rfc822_id or self._new_message_id(c.sender)
+            m.dispatched_at = now
             m.status = "sending"
         try:
-            ref = self.mailer.send_in_thread(c, m, thread_ref) if thread_ref else self.mailer.send_first(c, m)
-        except MailRejected:
+            if thread_ref:
+                ref = self.mailer.send_in_thread(c, m, thread_ref, references)
+            else:
+                ref = self.mailer.send_first(c, m)
+        except (MailRejected, ServiceDown):  # a mailer raises these only when nothing was sent
             with self.sf.begin() as s:
-                s.get(Message, m.id, with_for_update=True).status = "approved"
-            raise  # uses a retry; nothing was sent
-        except Exception as e:  # a timeout or anything unclear: we cannot tell, so we never resend
-            with self.sf.begin() as s:
-                c, m = self._locked_message(s, m.id)
-                self._send_unknown(s, c, m, repr(e))
+                m2 = s.get(Message, m.id, with_for_update=True)
+                m2.status, m2.dispatched_at = "approved", None
+            raise
+        except Exception as e:  # a timeout or anything unclear: look in Sent; never resend blindly
+            self._after_unclear_send(c, m, e)
             return
         with self.sf.begin() as s:
             c, m = self._locked_message(s, m.id)
@@ -614,6 +647,127 @@ class Workflow:
                 contact_id=c.id,
                 message_id=m.id,
             )
+        try:  # accepted is not sent: it is sent once the provider shows it in the Sent folder
+            self._confirm_queued(m.id)
+        except Exception as e:
+            log.warning(
+                "email %s is queued; confirming it failed (%s), the poll will retry", m.id, type(e).__name__
+            )
+
+    def _after_unclear_send(self, c: Contact, m: Message, error: Exception) -> None:
+        try:
+            found = self.mailer.find_sent(c, m)
+        except Exception as e:
+            log.warning("searching Sent for email %s failed: %s", m.id, type(e).__name__)
+            found = None
+        with self.sf.begin() as s:
+            c, m = self._locked_message(s, m.id)
+            if found is None or not found.provider_id:
+                self._send_unknown(s, c, m, f"{type(error).__name__}; not found in Sent")
+                return
+            m.provider_id, m.status = found.provider_id, "queued"
+        self.on_mail_event(found)
+
+    # ------------------------------------------------------------------ sending inboxes
+
+    def _day_start(self, now: datetime) -> datetime:
+        return datetime.combine(now.astimezone(PT).date(), time(0), PT).astimezone(UTC)
+
+    def _tomorrow(self, now: datetime) -> datetime:
+        return datetime.combine(now.astimezone(PT).date() + timedelta(days=1), time(0), PT).astimezone(UTC)
+
+    def _sent_today(self, s: Session, inbox: str, now: datetime) -> int:
+        """Every email the agent handed over from this inbox today (Pacific), follow-ups included.
+        Answers to a prospect's reply are a person's and don't count."""
+        return s.scalar(
+            select(func.count())
+            .select_from(Message)
+            .where(Message.direction == "out", func.lower(Message.sender) == inbox.lower())
+            .where(Message.answers_message_id.is_(None), Message.dispatched_at >= self._day_start(now))
+        )
+
+    def _waiting(self, s: Session, inbox: str, now: datetime, follow_ups: bool) -> int:
+        """Emails for this inbox's contacts still to go out: unsent follow-ups plus follow-up timers due
+        today, or (follow_ups=False) unsent first emails."""
+        on_inbox = select(Contact.id).where(func.lower(Contact.sender) == inbox.lower())
+        drafts = s.scalar(
+            select(func.count())
+            .select_from(Message)
+            .where(Message.contact_id.in_(on_inbox), Message.direction == "out", Message.status.in_(UNSENT))
+            .where(
+                Message.answers_message_id.is_(None), Message.step > 1 if follow_ups else Message.step == 1
+            )
+        )
+        if not follow_ups:
+            return drafts
+        timers = s.scalar(
+            select(func.count())
+            .select_from(Job)
+            .where(Job.kind == "follow_up", Job.status == "pending", Job.run_at < self._tomorrow(now))
+            .where(Job.payload["contact_id"].as_integer().in_(on_inbox))
+        )
+        return drafts + timers
+
+    def _assign_inbox(self, s: Session, c: Contact) -> None:
+        """A new contact gets their company's inbox, or else the least-used inbox under its daily limit
+        (ties go to the first listed). Either way they keep it for the whole sequence."""
+        if not self.company.sending_inboxes or self.company.inbox(c.sender):
+            return
+        now = self.now()
+        co = s.get(Company, c.company_id, with_for_update=True)
+        if not self.company.inbox(co.sender):
+            loads = []
+            for n, inbox in enumerate(self.company.sending_inboxes):
+                used = self._sent_today(s, inbox.email, now)
+                used += self._waiting(s, inbox.email, now, True) + self._waiting(s, inbox.email, now, False)
+                loads.append((used >= inbox.daily_limit, used, n, inbox.email))
+            co.sender = min(loads)[3]
+        c.sender = co.sender
+
+    def _inbox_blockers(self, s: Session, c: Contact, m: Message, now: datetime) -> list[str]:
+        if not self.company.sending_inboxes:
+            return []
+        self._assign_inbox(s, c)  # contacts drafted before inboxes were configured
+        inbox = self.company.inbox(c.sender)
+        if inbox is None:
+            return ["inbox_not_configured"]
+        if m.answers_message_id is not None:
+            return []
+        used = self._sent_today(s, inbox.email, now)
+        if (m.step or 1) == 1:  # follow-ups go first; new contacts get what is left
+            used += self._waiting(s, inbox.email, now, follow_ups=True)
+        return ["inbox_daily_cap"] if used >= inbox.daily_limit else []
+
+    @staticmethod
+    def _new_message_id(sender: str | None) -> str:
+        domain = (sender or "bdr.invalid").rpartition("@")[2]
+        return f"<bdr-{uuid.uuid4().hex}@{domain}>"
+
+    def _references(self, s: Session, c: Contact, thread_ref: str) -> list[str]:
+        """The Message-IDs of the thread so far, oldest first; the last is what this email answers."""
+        return list(
+            s.scalars(
+                select(Message.rfc822_id)
+                .where(Message.contact_id == c.id, Message.thread_ref == thread_ref)
+                .where(Message.status.in_(("sent", "received")), Message.rfc822_id.is_not(None))
+                .order_by(Message.id)
+            )
+        )
+
+    def _thread_subject(self, s: Session, cid: int, thread_ref: str | None = None) -> str | None:
+        """ "Re: <first subject>" for an email that goes into an existing thread."""
+        q = select(Message.subject).where(
+            Message.contact_id == cid, Message.direction == "out", Message.status == "sent"
+        )
+        q = (
+            q.where(Message.thread_ref == thread_ref)
+            if thread_ref
+            else q.where(Message.thread_ref.is_not(None))
+        )
+        first = s.scalar(q.where(Message.subject.is_not(None)).order_by(Message.id).limit(1))
+        if not first:
+            return None
+        return first if first.lower().startswith("re:") else f"Re: {first}"
 
     def _thread_ref(self, s: Session, c: Contact, m: Message) -> str | None:
         if m.answers_message_id is not None:
@@ -669,10 +823,61 @@ class Workflow:
         for event in self.mailer.fetch_events(since):
             if event.provider_id == ref and event.kind in ("sent", "bounce"):
                 self.on_mail_event(event)
+        self._confirm_queued(p["message_id"])
         with self.sf.begin() as s:
             c, m = self._locked_message(s, p["message_id"])
             if m.status == "queued":
                 self._send_unknown(s, c, m, "queued for over a business day")
+
+    # ------------------------------------------------------------------ polling the provider
+
+    def _poll_stale(self, s: Session, now: datetime) -> bool:
+        """With a polled provider, cold email waits while we can't hear back from it."""
+        if not getattr(self.mailer, "polls", False):
+            return False
+        flag = s.get(Flag, "mail_poll_ok")
+        return flag is None or now - datetime.fromisoformat(flag.value) > MAIL_POLL_STALE
+
+    def _confirm_queued(self, message_id: int) -> None:
+        with self.sf() as s:
+            m = s.get(Message, message_id)
+            if m.status != "queued":
+                return
+            c = s.get(Contact, m.contact_id)
+        if event := self.mailer.check_sent(c, m):
+            self.on_mail_event(event)
+
+    def _poll_every(self) -> timedelta:
+        return DEMO_MAIL_POLL_EVERY if self.settings.demo_mode else MAIL_POLL_EVERY
+
+    def _schedule_poll(self, at: datetime) -> None:
+        slot = at.replace(second=0, microsecond=0)
+        with self.sf.begin() as s:
+            self._job(s, "mail_poll", run_at=slot, dedupe=f"mail_poll:{slot.isoformat()}")
+
+    def _h_mail_poll(self, p: dict) -> None:
+        """Every 15 minutes (every minute in demo mode): new replies and bounces, emails waiting to be
+        confirmed, and the trial."""
+        now = self.now()
+        self._schedule_poll(now + self._poll_every())  # first, so a failing poll never stops polling
+        with self.sf() as s:
+            flag = s.get(Flag, "mail_poll_ok")
+            since = datetime.fromisoformat(flag.value) if flag else now - timedelta(days=1)
+            queued = list(
+                s.scalars(select(Message.id).where(Message.status == "queued").order_by(Message.id))
+            )
+        for event in self.mailer.fetch_events(since - self._poll_every()):  # overlap; events are idempotent
+            self.on_mail_event(event)
+        for mid in queued:
+            try:
+                self._confirm_queued(mid)
+            except Exception as e:  # one email's check never stops the others; check_queued is the backstop
+                log.warning("confirming email %s failed: %s", mid, type(e).__name__)
+        ends = self.mailer.trial_ends_on()
+        with self.sf.begin() as s:
+            if ends and ends - now.astimezone(PT).date() <= timedelta(days=TRIAL_WARNING_DAYS):
+                self._alert(s, f"The email provider's trial ends on {ends}.", dedupe=f"trial_end:{ends}")
+            s.merge(Flag(name="mail_poll_ok", value=now.isoformat()))
 
     # ------------------------------------------------------------------ provider events
 
@@ -685,19 +890,45 @@ class Workflow:
             return
         now = event.at or self.now()
         with self.sf.begin() as s:
-            mid = s.scalar(select(Message.id).where(Message.provider_id == event.provider_id))
+            mid = None
+            if event.provider_id:
+                mid = s.scalar(select(Message.id).where(Message.provider_id == event.provider_id))
+            elif event.rfc822_id and (
+                found := s.scalar(
+                    select(Message.id).where(Message.rfc822_id == event.rfc822_id, Message.direction == "out")
+                )
+            ):
+                mid = found
+            elif event.thread_ref:  # a bounce names the thread, not our email
+                mid = s.scalar(
+                    select(Message.id)
+                    .where(Message.thread_ref == event.thread_ref, Message.direction == "out")
+                    .where(Message.status.in_(("queued", "sent")))
+                    .order_by(Message.id.desc())
+                    .limit(1)
+                )
             if mid is None:
-                self._alert(s, f"Provider event {event.kind} for an unknown email {event.provider_id}.")
+                ref = event.provider_id or event.thread_ref
+                what = "a bounce" if event.kind == "bounce" else f"provider event {event.kind}"
+                self._alert(
+                    s,
+                    f"We couldn't match {what} ({ref}) to any email we sent. A person should look.",
+                    dedupe=f"unknown_event:{event.kind}:{ref}",
+                )
                 return
             c, m = self._locked_message(s, mid)
             if event.kind == "bounce":
-                self._stop(s, c, Event.STOP, "bounced")
-                self._alert(s, f"Email to {c.email} bounced. The contact is stopped.")
+                if c.state not in TERMINAL_STATES:
+                    self._stop(s, c, Event.STOP, "bounced")
+                self._alert(
+                    s, f"Email to {c.email} bounced. The contact is stopped.", dedupe=f"bounce:{m.id}"
+                )
                 return
             if m.status == "sent":
                 return
             m.status, m.sent_at = "sent", now
             m.thread_ref = event.thread_ref or m.thread_ref
+            m.rfc822_id = event.rfc822_id or m.rfc822_id
             self._job(s, "crm_log_email", dedupe=f"log:{m.id}", contact_id=c.id, message_id=m.id)
             if m.answers_message_id is None:
                 c.step = max(c.step, m.step or 0)
@@ -737,17 +968,7 @@ class Workflow:
             with self.sf.begin() as s:
                 if s.scalar(select(exists().where(Message.provider_id == inbound.provider_id))):
                     return None
-                cid, unknown_sender = None, False
-                if inbound.thread_ref:
-                    cid = s.scalar(
-                        select(Message.contact_id)
-                        .where(Message.thread_ref == inbound.thread_ref, Message.direction == "out")
-                        .limit(1)
-                    )
-                    if cid is not None:
-                        unknown_sender = s.get(Contact, cid).email.lower() != sender
-                if cid is None:
-                    cid = s.scalar(select(Contact.id).where(func.lower(Contact.email) == sender))
+                cid, unknown_sender = self._match_reply(s, inbound, sender)
                 m = Message(
                     contact_id=cid,
                     direction="in",
@@ -755,6 +976,7 @@ class Workflow:
                     body=inbound.new_text,
                     provider_id=inbound.provider_id,
                     thread_ref=inbound.thread_ref,
+                    rfc822_id=inbound.rfc822_id,
                     cc=inbound.cc,
                     created_at=self.now(),
                 )
@@ -777,6 +999,25 @@ class Workflow:
                 return m.id
         except IntegrityError:  # the same webhook, twice at once
             return None
+
+    @staticmethod
+    def _match_reply(s: Session, inbound: InboundEmail, sender: str) -> tuple[int | None, bool]:
+        """Which contact a reply belongs to, and whether a person must confirm it (`unknown_sender`).
+
+        The thread comes first, the From address last. In one of our threads the reply is certain when
+        it comes from the contact's mailbox: the address itself, or the same mailbox without a
+        "+tag" (dana+x@ answered from dana@). Anyone else in the thread goes to a person; nothing is
+        guessed.
+        """
+        if inbound.thread_ref:
+            cid = s.scalar(
+                select(Message.contact_id)
+                .where(Message.thread_ref == inbound.thread_ref, Message.direction == "out")
+                .limit(1)
+            )
+            if cid is not None:
+                return cid, mailbox(s.get(Contact, cid).email) != mailbox(sender)
+        return s.scalar(select(Contact.id).where(func.lower(Contact.email) == sender)), False
 
     def _h_classify(self, p: dict) -> None:
         with self.sf() as s:
@@ -1023,7 +1264,7 @@ class Workflow:
             m = Message(
                 contact_id=cid,
                 direction="out",
-                subject=draft.subject,
+                subject=self._thread_subject(s, cid, src.thread_ref) or draft.subject,
                 body=body,
                 status="draft",
                 template=draft.template,
@@ -1595,10 +1836,18 @@ class Workflow:
             return out
 
     def ensure_schedules(self, now: datetime | None = None) -> None:
-        """Schedules the next nightly check at 02:00 Pacific, once."""
-        local = (now or self.now()).astimezone(PT)
+        """Schedules the next nightly check at 02:00 Pacific, once, and the provider poll if it has one."""
+        now = now or self.now()
+        local = now.astimezone(PT)
         night = local.date() + timedelta(days=0 if local.time() < NIGHTLY_AT else 1)
         self._schedule_night(night)
+        if getattr(self.mailer, "polls", False):
+            with self.sf() as s:
+                running = s.scalar(
+                    select(exists().where(Job.kind == "mail_poll", Job.status.in_(("pending", "running"))))
+                )
+            if not running:
+                self._schedule_poll(now)
 
     def _schedule_night(self, night: date) -> None:
         with self.sf.begin() as s:

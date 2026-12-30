@@ -137,6 +137,7 @@ def _trigger_blocks(trigger) -> list[dict]:
 def approval_blocks(message, contact, trigger, company_name: str = "") -> list[dict]:
     return [
         md(f"*Email {message.step} for* {_who(contact, company_name)} ({esc(contact.email)})"),
+        *_from_inbox(contact),
         *_trigger_blocks(trigger),
         note("*The full email*"),
         plain(email_text(message)),
@@ -146,6 +147,11 @@ def approval_blocks(message, contact, trigger, company_name: str = "") -> list[d
             button("Reject", "reject", message.id, "danger"),
         ),
     ]
+
+
+def _from_inbox(contact) -> list[dict]:
+    sender = getattr(contact, "sender", None)
+    return [note(f"Sends from *{esc(sender)}*")] if sender else []
 
 
 def _thread_text(thread, company=None) -> str:
@@ -174,6 +180,7 @@ def reply_blocks(
         plain(_cut(_thread_text(earlier, company), 1500) or "Nothing earlier."),
         *_trigger_blocks(trigger),
         note("*Suggested answer*"),
+        *_from_inbox(contact),
         plain(email_text(message)),
         actions(
             button("Send", "approve", message.id, "primary"),

@@ -5,7 +5,7 @@ from functools import cached_property
 from pathlib import Path
 
 import yaml
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 
 COMPANIES_DIR = Path(__file__).resolve().parents[2] / "companies"
 
@@ -33,6 +33,11 @@ class SignOff(BaseModel):
         return " | ".join(x for x in (who, self.phone, self.company) if x)
 
 
+class SendingInbox(BaseModel):
+    email: str
+    daily_limit: int = 20  # every email the agent sends from this inbox in a day, follow-ups included
+
+
 class CompanyProfile(BaseModel):
     name: str
     slug: str
@@ -50,6 +55,18 @@ class CompanyProfile(BaseModel):
     outsourced_employers: list[str] = []
     approved_customer_names: list[str] = []
     hubspot: HubSpotIds = HubSpotIds()
+    # The inboxes email goes out from. Adding one is a line here plus `bdr.cli gmail-login`; no code.
+    sending_inboxes: list[SendingInbox] = []
+
+    @model_validator(mode="after")
+    def _inboxes_on_our_domains(self):
+        for inbox in self.sending_inboxes:
+            if inbox.email.lower().rpartition("@")[2] not in {d.lower() for d in self.sender_domains}:
+                raise ValueError(f"sending inbox {inbox.email} is not on sender_domains")
+        return self
+
+    def inbox(self, email: str | None) -> SendingInbox | None:
+        return next((i for i in self.sending_inboxes if email and i.email.lower() == email.lower()), None)
 
     @cached_property
     def quiet_dates(self) -> frozenset[date]:
