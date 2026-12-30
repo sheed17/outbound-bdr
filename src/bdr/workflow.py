@@ -449,7 +449,9 @@ class Workflow:
                 return
             c = s.get(Contact, m.contact_id)
             trigger = self._latest_trigger(s, c.company_id)
-        self.chat.post_approval(m, c, trigger)
+            company_name = s.get(Company, c.company_id).name
+            seen = [x for x in self._thread(s, c.id) if x.status in ("sent", "queued", "received")]
+        self.chat.post_approval(m, c, trigger, thread=seen, company_name=company_name)
 
     def _h_nudge_draft(self, p: dict) -> None:
         with self.sf() as s:
@@ -1327,18 +1329,8 @@ class Workflow:
                         )
                     )
                     self._job(s, "reply_draft", contact_id=c.id, answers=last_in, kind="answer")
-            elif choice == "self":  # a person answers; we remind them until they hand it back or close it
-                self._cancel_timers(s, c.id, kinds=("quiet", "over", "reply_draft"))
-                c.open_decision = "owner_handling"
-                self._job(
-                    s,
-                    "decision_reminder",
-                    run_at=add_business_days(self.now(), OWNER_REMINDER_DAYS, self.settings),
-                    contact_id=c.id,
-                    reason="owner_handling",
-                    text="You said you'd answer this one. Hand it back, or close it?",
-                    every=OWNER_REMINDER_DAYS,
-                )
+            elif choice == "self":
+                self._owner_handles(s, c)
             elif choice == "hand_back":
                 self._continue(s, c)
             elif choice == "close":
@@ -1348,6 +1340,32 @@ class Workflow:
                     self._fire(s, c, Event.CONVERSATION_OVER, reason=f"closed by {by}")
             else:
                 raise ValueError(f"unknown choice {choice}")
+
+    def handle_myself(self, message_id: int, by: str) -> str:
+        """ "I'll handle it" on a reply card: the suggested answer is dropped and a person owns the thread."""
+        with self.sf.begin() as s:
+            c, m = self._locked_message(s, message_id)
+            if m.status != "draft":
+                return f"already_{m.status}"
+            m.status = "cancelled"
+            s.add(Approval(message_id=m.id, decision="handling", decided_by=by, created_at=self.now()))
+            self._cancel_timers(s, c.id, kinds=("decision_reminder",))
+            self._owner_handles(s, c)
+            return "handling"
+
+    def _owner_handles(self, s: Session, c: Contact) -> None:
+        """A person answers; nothing is drafted and we remind them until they hand it back or close it."""
+        self._cancel_timers(s, c.id, kinds=("quiet", "over", "reply_draft"))
+        c.open_decision = "owner_handling"
+        self._job(
+            s,
+            "decision_reminder",
+            run_at=add_business_days(self.now(), OWNER_REMINDER_DAYS, self.settings),
+            contact_id=c.id,
+            reason="owner_handling",
+            text="You said you'd answer this one. Hand it back, or close it?",
+            every=OWNER_REMINDER_DAYS,
+        )
 
     def _continue(self, s: Session, c: Contact) -> None:
         if c.state is State.CONVERSING:  # carry on the conversation: the quiet timer is the next step

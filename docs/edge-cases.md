@@ -54,6 +54,10 @@ How this system can break and what it must do instead. From a stress test of all
 | 73 | A job scheduled days ahead meets an outage on its first run | The 3-day outage limit counts from the first failure, not from when the job was made | P1 T4 |
 | 74 | An auto-reply arrives after our reply in a conversation | The quiet timer still runs; auto-replies never count as a reply | P1 T5 |
 | 75 | Out of office in the middle of a conversation | The quiet timer moves to the return date and still nudges once | P1 T5 |
+| 87 | A prospect's reply contains `<!channel>` or `<@someone>` | Outside text is shown escaped as plain text in Slack, so it pings nobody and hides no link | P1 T7 |
+| 88 | Two people click Approve on one card | One email; the second click's card says who already approved | P1 T7 |
+| 89 | Slack fails while posting a card | The card job retries until it posts | P1 T7 |
+| 90 | The worker is down when someone types `/bdr pause` | The web sets the pause flag itself, so sending stops at once | P1 T7 |
 
 ## Calls and meetings
 

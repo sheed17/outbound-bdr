@@ -68,6 +68,11 @@ def _body_before_footer(body: str) -> str:
     return "\n".join(lines[:-1])
 
 
+def body_without_footer(body: str) -> str:
+    """The part of an email a person may edit. The footer is added again on approval."""
+    return _body_before_footer(body).rstrip()
+
+
 def copy_problems(body: str, cold: bool = True) -> list[str]:
     text = _body_before_footer(body)
     low = text.lower()

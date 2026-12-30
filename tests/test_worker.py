@@ -78,3 +78,19 @@ def test_nightly_check_alerts_and_schedules_the_next_night(session_factory, db):
 def test_worker_refuses_live_mode_until_real_adapters_exist(session_factory):
     with pytest.raises(RuntimeError):
         worker.build_handlers(session_factory, Settings(_env_file=None, mode="live", company="acme"), now=NOW)
+
+
+def test_worker_posts_to_slack_when_a_bot_token_is_set(session_factory, monkeypatch):
+    from bdr.adapters.chat import SlackChat
+
+    seen = {}
+    real = worker.Workflow
+
+    def capture(sf, mailer, crm, chat, writer, reader, settings):
+        seen["chat"] = chat
+        return real(sf, mailer, crm, chat, writer, reader, settings)
+
+    monkeypatch.setattr(worker, "Workflow", capture)
+    s = Settings(_env_file=None, anthropic_api_key="test-placeholder", slack_bot_token="xoxb-test")
+    handlers = worker.build_handlers(session_factory, s, now=NOW)
+    assert isinstance(seen["chat"], SlackChat) and "chat_action" in handlers
