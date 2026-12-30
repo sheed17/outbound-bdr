@@ -11,6 +11,7 @@ dependencies = [
     "pydantic>=2.10",
     "pydantic-settings>=2.7",
     "pyyaml>=6.0",
+    "slack-bolt>=1.31.2",
     "sqlalchemy>=2.0.36",
     "tzdata>=2026.6",
     "uvicorn>=0.34",

@@ -20,6 +20,22 @@ def _ensure_database(url: str) -> None:
     admin.dispose()
 
 
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    """Tests never call the network: any connection except the local database fails loudly."""
+    import socket
+
+    real = socket.socket.connect
+
+    def guarded(self, address):
+        host = address[0] if isinstance(address, tuple) else address
+        if host not in ("localhost", "127.0.0.1", "::1") and not str(host).startswith("/"):
+            raise RuntimeError(f"test tried to reach the network: {address}")
+        return real(self, address)
+
+    monkeypatch.setattr(socket.socket, "connect", guarded)
+
+
 @pytest.fixture(scope="session")
 def engine():
     from alembic.config import Config

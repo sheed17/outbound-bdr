@@ -1,0 +1,220 @@
+"""Slack buttons, the edit window and /bdr. Each click is answered at once and only queues a
+`chat_action` job; the worker runs it through the Workflow and updates the card. Bolt checks every
+request's signature and answers 401 when it is wrong."""
+
+import json
+import logging
+
+from slack_bolt import App
+from slack_bolt.authorization import AuthorizeResult
+from slack_sdk import WebClient
+from sqlalchemy.orm import Session, sessionmaker
+
+from bdr.adapters.chat import note, plain
+from bdr.company import load_company
+from bdr.config import Settings
+from bdr.jobs import enqueue
+from bdr.models import Approval, Flag, Message
+from bdr.rules import body_without_footer, copy_problems, with_footer
+
+log = logging.getLogger(__name__)
+
+MESSAGE_BUTTONS = ("approve", "reject", "handle_myself")
+CONTACT_BUTTONS = ("stop_contact", "call_no_answer", "call_booked", "call_stop", "hand_back", "close")
+HELP = "Usage: `/bdr pause` stops all sending at once. `/bdr resume` (admins only) starts it again."
+
+
+def _ids(value: str) -> set[str]:
+    return {x.strip() for x in (value or "").split(",") if x.strip()}
+
+
+def build_bolt_app(settings: Settings, session_factory: sessionmaker[Session], client=None) -> App:
+    approvers = _ids(settings.approver_slack_ids)
+    admins = _ids(settings.admin_slack_ids)
+    company = load_company(settings.company)
+    token = settings.slack_bot_token.get_secret_value()
+    slack = client or WebClient(token=token)  # every listener uses this one client, never a per-request copy
+
+    def authorize(**kw) -> AuthorizeResult:  # one workspace and a static token: no auth.test call
+        return AuthorizeResult(enterprise_id=None, team_id=kw.get("team_id"), bot_token=token)
+
+    bolt = App(
+        signing_secret=settings.slack_signing_secret.get_secret_value(),
+        authorize=authorize,
+        client=slack,
+        process_before_response=True,  # every listener is quick: it only queues a job
+    )
+
+    def queue(**payload) -> None:
+        with session_factory.begin() as s:
+            enqueue(s, "chat_action", payload)
+
+    def refuse(body, why: str) -> None:
+        channel = (body.get("channel") or {}).get("id") or settings.slack_channel_id
+        slack.chat_postEphemeral(channel=channel, user=body["user"]["id"], text=why)
+
+    def card_of(body) -> dict:
+        return {
+            "channel": body["container"]["channel_id"],
+            "ts": body["container"]["message_ts"],
+            "blocks": (body.get("message") or {}).get("blocks", []),
+        }
+
+    def clicked(action_id: str):
+        def on_click(ack, body, action):
+            ack()
+            user = body["user"]["id"]
+            if user not in approvers:
+                refuse(body, "Only approvers can use these buttons.")
+                return
+            key = "message_id" if action_id in MESSAGE_BUTTONS else "contact_id"
+            queue(action=action_id, by=user, **{key: int(action["value"])}, **card_of(body))
+
+        return on_click
+
+    for action_id in MESSAGE_BUTTONS + CONTACT_BUTTONS:
+        bolt.action(action_id)(clicked(action_id))
+
+    @bolt.action("edit")
+    def on_edit(ack, body, action):
+        ack()
+        user = body["user"]["id"]
+        if user not in approvers:
+            refuse(body, "Only approvers can edit a draft.")
+            return
+        with session_factory() as s:
+            m = s.get(Message, int(action["value"]))
+            subject, text, status = m.subject, body_without_footer(m.body or ""), m.status
+        if status != "draft":
+            refuse(body, f"This draft is no longer open ({status}).")
+            return
+        card = card_of(body)
+        meta = {"message_id": int(action["value"]), "channel": card["channel"], "ts": card["ts"]}
+        footer = with_footer("", company).strip()
+        slack.views_open(
+            trigger_id=body["trigger_id"],
+            view={
+                "type": "modal",
+                "callback_id": "edit_draft",
+                "private_metadata": json.dumps(meta),
+                "title": {"type": "plain_text", "text": "Edit draft"},
+                "submit": {"type": "plain_text", "text": "Approve and send"},
+                "close": {"type": "plain_text", "text": "Cancel"},
+                "blocks": [
+                    plain(f"Subject: {subject}"),
+                    {
+                        "type": "input",
+                        "block_id": "body",
+                        "label": {"type": "plain_text", "text": "Email"},
+                        "element": {
+                            "type": "plain_text_input",
+                            "action_id": "text",
+                            "multiline": True,
+                            "max_length": 2900,
+                            "initial_value": text,
+                        },
+                    },
+                    note("Added automatically and can't be edited:\n" + footer),
+                ],
+            },
+        )
+
+    @bolt.view("edit_draft")
+    def on_edit_submit(ack, body, view):
+        user = body["user"]["id"]
+        meta = json.loads(view["private_metadata"])
+        text = view["state"]["values"]["body"]["text"]["value"] or ""
+        if user not in approvers:
+            ack(response_action="errors", errors={"body": "Only approvers can approve a draft."})
+            return
+        with session_factory() as s:
+            cold = s.get(Message, meta["message_id"]).answers_message_id is None
+        if problems := copy_problems(with_footer(text, company), cold=cold):
+            why = ", ".join(p.replace("_", " ") for p in problems)
+            ack(response_action="errors", errors={"body": f"This breaks the email rules: {why}."})
+            return
+        ack()
+        queue(action="approve", by=user, edited_body=text, **meta)
+
+    @bolt.command("/bdr")
+    def on_command(ack, command):
+        user, word = command["user_id"], (command.get("text") or "").strip().lower()
+        if word == "pause":  # anyone, and at once: the flag is set here, not in a job
+            with session_factory.begin() as s:
+                s.merge(Flag(name="sending_paused", value="true"))
+                enqueue(s, "chat_action", {"action": "pause", "by": user})
+            ack("Sending is paused. Nothing goes out until an admin runs `/bdr resume`.")
+        elif word == "resume":
+            if user not in admins:
+                ack("Only an admin can resume sending.")
+                return
+            queue(action="resume", by=user)
+            ack("Resuming. Every waiting email is checked again before it goes out.")
+        else:
+            ack(HELP)
+
+    return bolt
+
+
+def _already(wf, message_id: int, result: str) -> str:
+    with wf.sf() as s:
+        a = s.query(Approval).filter(Approval.message_id == message_id).order_by(Approval.id.desc()).first()
+    if a is None:
+        return f"This draft is no longer open ({result.removeprefix('already_')})."
+    verbs = {"approved": "approved", "rejected": "rejected", "handling": "taken over"}
+    verb = verbs.get(a.decision, a.decision)
+    return f"Already {verb} by <@{a.decided_by}>."
+
+
+def chat_action_handlers(wf, chat) -> dict:
+    """The job that runs a click through the Workflow, then shows on the card what happened."""
+
+    def run(p: dict) -> None:
+        action, by = p["action"], p["by"]
+        mid, cid = p.get("message_id"), p.get("contact_id")
+        if action == "pause":
+            wf.pause_all(by)
+            return
+        if action == "resume":
+            wf.resume_all(by)
+            return
+        if action == "approve":
+            result = wf.approve(mid, by, edited_body=p.get("edited_body"))
+            if result.startswith("copy_problems:"):
+                chat.tell(by, f"Not sent. The edit breaks the email rules: {result.split(':', 1)[1]}.")
+                return
+            edited = " with edits" if p.get("edited_body") is not None else ""
+            text = {
+                "approved": f"Approved{edited} by <@{by}>. Sending.",
+                "expired": "This draft expired, so it was not sent. A new draft is on its way.",
+            }.get(result) or _already(wf, mid, result)
+        elif action == "reject":
+            result = wf.reject(mid, by)
+            text = f"Rejected by <@{by}>." if result == "rejected" else _already(wf, mid, result)
+        elif action == "handle_myself":
+            result = wf.handle_myself(mid, by)
+            text = (
+                f"<@{by}> is handling this reply. Nothing is drafted for this person until it is handed back."
+                if result == "handling"
+                else _already(wf, mid, result)
+            )
+        elif action == "stop_contact":
+            wf.decide(cid, "stop", by)
+            text = f"Stopped by <@{by}>. Nothing more goes to this person."
+        elif action in ("hand_back", "close"):
+            wf.decide(cid, action, by)
+            text = f"Handed back by <@{by}>." if action == "hand_back" else f"Closed by <@{by}>."
+        elif action.startswith("call_"):
+            outcome = {"call_no_answer": "no_answer", "call_booked": "booked", "call_stop": "stop"}[action]
+            wf.on_call_outcome(cid, outcome)
+            text = {
+                "no_answer": f"No answer, logged by <@{by}>. The emails carry on.",
+                "booked": f"Booked by <@{by}>. A card will ask for the meeting time.",
+                "stop": f"Stopped by phone, logged by <@{by}>.",
+            }[outcome]
+        else:
+            raise ValueError(f"unknown chat action {action}")
+        if p.get("channel") and p.get("ts"):
+            chat.finish_card(p["channel"], p["ts"], text, p.get("blocks"))
+
+    return {"chat_action": run}

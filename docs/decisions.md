@@ -39,6 +39,10 @@
 - 2026-12-29: The "Saw"/"Noticed" limit is removed. The only variety rule left: two people at the same company never get the same opener. "Opener" means the trigger line, compared ignoring case and punctuation.
 - 2026-12-29: Lease triggers are described as a "new space"; the trigger line may never say "lease".
 - 2026-12-29: The worker now runs the Claude writer and reader with the approved templates. Slack, HubSpot and Smartlead are still fakes, so nothing leaves the process. The worker refuses to start without ANTHROPIC_API_KEY, so the Railway worker service needs that variable.
+- 2026-12-29: Task 7 is built smaller than the plan, at Rasheed's request: approval card (Approve, Edit, Reject), reply card (Send, Edit, I'll handle it, Stop), call card (No answer, Booked, Stop), and `/bdr pause | resume`. Kept from the plan because they are safety: signature check (401), approvers only on every button, a second click shows who already acted, cards are posted again if Slack fails, the edit window shows the footer read-only and names copy problems. Left for later: `/bdr status`, `/bdr optout`, an Opt out button on every card, and buttons on decision and booking cards (they post as text). The one exception is the "owner_handling" reminder, which has Hand back and Close, since "I'll handle it" needs a way back.
+- 2026-12-29: Slack runs over HTTP (one URL, `/slack/events`, for buttons, the edit window and `/bdr`), not Socket Mode. The app uses two bot scopes: `chat:write` and `commands`. A click only queues a `chat_action` job; the worker runs it and updates the card. `/bdr pause` also sets the pause flag directly in the web process.
+- 2026-12-29: The reply owner presses Send on a reply card, so REPLY_OWNER_SLACK_ID must also be in APPROVER_SLACK_IDS. Every card button needs an approver.
+- 2026-12-29: The worker posts to Slack when SLACK_BOT_TOKEN is set, and uses the fake chat otherwise. Tests block every network connection except the local database.
 
 ## For later (logged 2026-12-29, not built)
 

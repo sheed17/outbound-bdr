@@ -5,9 +5,10 @@ import signal
 import threading
 from datetime import UTC, datetime
 
+from slack_sdk import WebClient
 from sqlalchemy.orm import Session, sessionmaker
 
-from bdr.adapters.chat import FakeChat
+from bdr.adapters.chat import FakeChat, SlackChat
 from bdr.adapters.crm import FakeCrm
 from bdr.adapters.mailer import FakeMailer
 from bdr.agents.llm import Llm
@@ -18,6 +19,7 @@ from bdr.company import load_company
 from bdr.config import Settings, get_settings
 from bdr.db import get_session_factory
 from bdr.jobs import Handler, run_due_jobs
+from bdr.slack import chat_action_handlers
 from bdr.workflow import Workflow
 
 log = logging.getLogger(__name__)
@@ -29,8 +31,8 @@ def build_handlers(
     settings: Settings | None = None,
     now: datetime | None = None,
 ) -> dict[str, Handler]:
-    """The real workflow with the Claude writer and reader. Slack, HubSpot and Smartlead are still fakes
-    until Tasks 7 to 9, so nothing leaves this process."""
+    """The real workflow with the Claude writer and reader. Cards go to Slack when SLACK_BOT_TOKEN is set.
+    HubSpot and Smartlead are still fakes until Tasks 8 and 9, so no email leaves this process."""
     settings = settings or get_settings()
     if settings.mode != "proof":
         raise RuntimeError("Live mode needs the real adapters (plan 1, Tasks 7 to 9). Refusing to start.")
@@ -41,9 +43,11 @@ def build_handlers(
     templates = load_templates(settings.company)  # approved templates only
     writer = ClaudeWriter(llm, settings, templates)
     reader = ClaudeReplyReader(llm, settings, templates, load_company(settings.company))
-    wf = Workflow(factory, FakeMailer(), FakeCrm(), FakeChat(), writer, reader, settings)
+    token = settings.slack_bot_token.get_secret_value()
+    chat = SlackChat(WebClient(token=token), settings) if token else FakeChat()
+    wf = Workflow(factory, FakeMailer(), FakeCrm(), chat, writer, reader, settings)
     wf.ensure_schedules(now)
-    return wf.handlers()
+    return {**wf.handlers(), **chat_action_handlers(wf, chat)}
 
 
 def run_forever(stop: threading.Event, handlers: dict[str, Handler] | None = None) -> None:
