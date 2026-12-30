@@ -10,8 +10,11 @@ from sqlalchemy.orm import Session, sessionmaker
 from bdr.adapters.chat import FakeChat
 from bdr.adapters.crm import FakeCrm
 from bdr.adapters.mailer import FakeMailer
-from bdr.agents.reply_reader import FakeReader
-from bdr.agents.writer import FakeWriter
+from bdr.agents.llm import Llm
+from bdr.agents.reply_reader import ClaudeReplyReader
+from bdr.agents.templates import load_templates
+from bdr.agents.writer import ClaudeWriter
+from bdr.company import load_company
 from bdr.config import Settings, get_settings
 from bdr.db import get_session_factory
 from bdr.jobs import Handler, run_due_jobs
@@ -26,12 +29,19 @@ def build_handlers(
     settings: Settings | None = None,
     now: datetime | None = None,
 ) -> dict[str, Handler]:
-    """The real workflow on fake services. Real Slack, HubSpot, Smartlead and Claude come in Tasks 6 to 9."""
+    """The real workflow with the Claude writer and reader. Slack, HubSpot and Smartlead are still fakes
+    until Tasks 7 to 9, so nothing leaves this process."""
     settings = settings or get_settings()
     if settings.mode != "proof":
-        raise RuntimeError("Live mode needs the real adapters (plan 1, Tasks 6 to 9). Refusing to start.")
+        raise RuntimeError("Live mode needs the real adapters (plan 1, Tasks 7 to 9). Refusing to start.")
+    if not settings.anthropic_api_key.get_secret_value():
+        raise RuntimeError("ANTHROPIC_API_KEY is not set. Refusing to start.")
     factory = session_factory or get_session_factory()
-    wf = Workflow(factory, FakeMailer(), FakeCrm(), FakeChat(), FakeWriter(), FakeReader(), settings)
+    llm = Llm(factory, settings)
+    templates = load_templates(settings.company)  # approved templates only
+    writer = ClaudeWriter(llm, settings, templates)
+    reader = ClaudeReplyReader(llm, settings, templates, load_company(settings.company))
+    wf = Workflow(factory, FakeMailer(), FakeCrm(), FakeChat(), writer, reader, settings)
     wf.ensure_schedules(now)
     return wf.handlers()
 

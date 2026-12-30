@@ -112,6 +112,7 @@ class Message(_Row, Base):
     expires_at: Mapped[datetime | None] = mapped_column(Utc)
     sent_at: Mapped[datetime | None] = mapped_column(Utc)
     read: Mapped[dict[str, Any] | None] = mapped_column(Json)  # the reply reader's result, for inbound mail
+    template: Mapped[str | None] = mapped_column(String(64))  # e.g. "john-1a@v1": the approved wording used
 
 
 class CallTask(_Row, Base):

@@ -22,3 +22,30 @@
 - 2026-12-29: Every contact lock takes the company row first, then the contact. Colleagues are locked in id order, and suppressions in company then contact order, so two operations at one company can never deadlock.
 - 2026-12-29: A reply draft that offers times expires 24 hours before the first offered time, or after 1 business day, whichever comes first (and never sooner than 1 hour).
 - 2026-12-29: The nightly "nobody forgotten" check runs at 02:00 Pacific and schedules the next night itself. The worker now runs the real workflow on the fake services, and refuses to start in live mode until the real adapters exist. The fake reader treats a reply it has no answer for as unclear, so a person sees it.
+- 2026-12-29: `claude-opus-5-6` (writer) and `claude-haiku-5-5` (reader) are both live on our API key, so the plan's models stand. Both run with effort "medium" and structured outputs (`messages.parse`). Costs use the published prices: Opus 5.6 $4/$20 and Haiku 5.5 $0.10/$0.50 per million tokens; an unpriced model counts as $10/$50.
+- 2026-12-29: A template is approved only when `approved_by` names a person and `approved_hash` matches the hash of its current subject and body. Editing the wording drops the approval. `evals/samples.py` prints each hash.
+- 2026-12-29: John's style is always tried first. Henry's alternates are used only when every approved John version for that phase has already gone to someone at the same company. Within a style, versions rotate by contact id.
+- 2026-12-29: Phase 1 keeps the greeting on its own line ("Hey Dana," then the trigger line), so the colleague check can compare opening lines. John's own emails put the greeting and first sentence on one line.
+- 2026-12-29: When the writer still breaks the rules after 2 retries (`DraftFailed`), the contact gets a "draft_failed" decision card: redraft or stop. Hitting the daily model cap reschedules drafts to Pacific midnight and alerts once that day; reading replies is never capped.
+- 2026-12-29: Every name, place, date and number in model-written text must appear in the supplied facts (for replies: the product facts, the offered times or the prospect's own words). A capital at the start of a sentence is not checked.
+- 2026-12-29: An opt-out phrase anywhere in a reply ("take me off", "remove me from", "don't email me", "no me escriban", and similar) makes it an unsubscribe even if the model says otherwise. The model alone also caught all 8 eval unsubscribes.
+- 2026-12-29: The reader sees only messages the prospect actually saw or wrote (sent, queued, received), never unsent drafts.
+- 2026-12-29: Reply drafts record `reply@v1` (the prompt version) as their template. The worker still runs the fake writer and reader; wiring in the Claude ones waits until templates are approved.
+- 2026-12-29: The made-up proof company is "Deskpour". Its domain and postal address stay CHANGE_ME for now. OPERATOR_NAME stays ALF, the internal agent's name.
+- 2026-12-29: Rasheed approved, for the proof: John 1a, 1c, 2a, 3a, 4a and Henry 1a, 1b, 2a, 2b, 3a, 3b, 4a. All other versions are deleted. So John has one version of Phases 2 to 4, and a colleague at the same company gets Henry's version of those phases.
+- 2026-12-29: No email ever says it is the last one ("last note", "final email", "one last" and similar are banned phrases), since we may come back later.
+- 2026-12-29: The trigger line has fewer than 12 words and one fact, and cites exactly that trigger fact. It has no numbers, square footage, move-in dates, months, seasons, funding or cost. "Congrats on" only for good-news triggers (new_office, lease_news, new_city, hiring_surge, new_leader, headcount_growth). The writer is told who it is writing to, so news about the reader gets "Congrats on the new role".
+- 2026-12-29: With no trigger the line is always "Saw you lead <area> at <Company>.", where the model names only the area, using words from the job title.
+- 2026-12-29: The "Saw"/"Noticed" limit is removed. The only variety rule left: two people at the same company never get the same opener. "Opener" means the trigger line, compared ignoring case and punctuation.
+- 2026-12-29: Lease triggers are described as a "new space"; the trigger line may never say "lease".
+- 2026-12-29: The worker now runs the Claude writer and reader with the approved templates. Slack, HubSpot and Smartlead are still fakes, so nothing leaves the process. The worker refuses to start without ANTHROPIC_API_KEY, so the Railway worker service needs that variable.
+
+## For later (logged 2026-12-29, not built)
+
+- Trigger lines open with few words: mostly "Congrats on", "Heard" and "Saw". Revisit variety once real triggers flow.
+- A line can drift from its fact: "come in three days a week" became "come in every week". Consider a check that the line's claim matches the trigger, or a second model reading it.
+- Two no-trigger colleagues with the same area ("Saw you lead the office at X") must differ, so the second may fail and go to a person. Fine for now; watch how often.
+- Only one approved John version exists for Phases 2 to 4, so a second contact at a company gets Henry's version of those phases.
+- Reply drafts use the subject "Re: <our company>". Use the real thread subject once Smartlead threading is built (Task 9).
+- `evals/run.py` and `evals/samples.py` call the real models and are not in CI. Run them by hand after any prompt change.
+- Railway health is checked only through /health on the web service. The worker has no health endpoint; plan 4 should add a heartbeat.

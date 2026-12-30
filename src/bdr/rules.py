@@ -14,6 +14,21 @@ from bdr.models import Company, Contact, Flag, Message, Suppression
 OPT_OUT_LINE = 'Reply "stop" and I won\'t email you again.'
 MAX_COLD_WORDS = 85
 
+# A reply that is only an opt-out. It skips the model entirely.
+PLAIN_UNSUBSCRIBE = re.compile(
+    r"^\W*(stop|unsubscribe|remove me|remove|opt out|please stop|stop emailing me"
+    r"|take me off( your list)?)\W*$",
+    re.I,
+)
+# An opt-out inside a longer reply. When this matches, the reply is an unsubscribe whatever a model says.
+UNSUBSCRIBE_HINT = re.compile(
+    r"\bunsubscribe\b|\btake (?:me|us) off\b|\bremove (?:me|us) from\b|\bopt (?:me |us )?out\b"
+    r"|\bstop (?:emailing|contacting|messaging|writing to) (?:me|us)\b"
+    r"|\b(?:do not|don't|dont|never) (?:email|contact|message) (?:me|us)\b"
+    r"|\bno me (?:escriban|escribas|contacten)\b|\bdar(?:me|nos)? de baja\b",
+    re.I,
+)
+
 BANNED_PHRASES = (
     "hope this finds you well",
     "hope this email finds you",
@@ -25,6 +40,15 @@ BANNED_PHRASES = (
     "touch base",
     "quick question",
     "i wanted to reach out",
+    # "last note" wording: we may come back later, so no email ever says it is the final one
+    "last note",
+    "final note",
+    "last email",
+    "final email",
+    "last message",
+    "final message",
+    "one last",
+    "my last outreach",
 )
 
 _LINK = re.compile(r"https?://|www\.|\b[a-z0-9-]+\.(?:com|net|org|io|co|ai|app|us|biz|info)\b", re.I)
