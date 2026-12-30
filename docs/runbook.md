@@ -14,6 +14,17 @@ Locally, use `uv run python -m bdr.cli <command>`.
 - If Slack itself is down, the worker service can be stopped in Railway (a deployment change: ask Rasheed
   first). Nothing sends without the worker.
 
+## Autonomy (`AUTONOMY` on the worker)
+- Each action is `approve` (a card, a person clicks) or `auto` (ALF does it and posts one line in Slack):
+  `first_email`, `follow_up`, `reply`, `booking`. Example: `AUTONOMY=first_email=auto,follow_up=auto`.
+- On `auto`, every check still runs: `ALLOWED_RECIPIENTS`, the daily cap, opt-outs, and `/bdr pause`.
+- A reply goes by itself only when ALF is sure: a question, soft no, referral or check-back, read with at
+  least 90% confidence, with no price, cost, contract or terms in it. Everything else, including every
+  meeting request until calendar booking is built, comes to a person as a reply card with a suggested answer.
+- In `DEMO_MODE`, follow-ups are 60 seconds apart, so `follow_up=auto` sends the whole sequence in minutes.
+- Live mode refuses to start with any `auto` until John agrees in writing.
+- Changing it is a Railway variable change: ask Rasheed first.
+
 ## A card says "We can't tell whether the email went out" (`needs_human`)
 ALF never resends when it is unsure (rule 5). This card appears when a send timed out or the worker
 stopped mid-send, and the email was not found in the inbox's Sent folder.

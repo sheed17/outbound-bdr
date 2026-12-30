@@ -75,6 +75,24 @@
 
 - 2026-12-30: Reply cards, from the first live run. Meeting replies never ask for a phone number, name the meeting platform (`meeting_platform` in the company file, Google Meet for Deskpour) and promise the invite, never treat the time as settled, and state PT when the prospect gave no time zone. Code rejects drafts that break these (`reply@v2`). Slack shows one card per reply: who, the kind of reply in plain words, their new words only, the suggested answer and buttons, with Set the time for meeting replies, prefilled from the reader's `suggested_time`. The owner tag, inbox, why we wrote, the emails so far and the call task with its buttons go in the card's thread. Behaviour is unchanged: call tasks are still created in the database and HubSpot, and unmatched mail still reaches a person. The approval card is who, why (one line), the email and buttons.
 
+- 2026-12-30: Rule 1 changed by Rasheed. Each action has an autonomy level, `approve` or `auto`. On `auto` ALF sends cold emails, follow-ups and replies it's sure about, and books a clear free time, handing off to a BDR when a person is needed. Auto runs in the Deskpour proof; in live mode every action starts on `approve` until John agrees in writing. ALLOWED_RECIPIENTS, the daily cap, opt-outs and the pause command always apply. The `approve`/`auto` setting is brought forward from plan 4 Task 7; the rest of that task stays there.
+
+- 2026-12-30: Autonomy is the `AUTONOMY` setting (`first_email`, `follow_up`, `reply`, `booking`; empty means all `approve`), a worker variable for now; plan 4 Task 7 later moves it to an admin-changed table with the bar and review sample. On `auto`, ALF records its own approval (`decided_by=auto`, so later approval stats can leave it out), posts one line in Slack naming the person and company, and the send runs every existing check. Replies go by themselves only for question, soft no, referral and check-back, at 90% confidence or more, with no money or terms in their words. Meeting replies wait for calendar booking, which `booking=auto` will cover.
+
+## Locked by Rasheed (2026-12-30, not to be reopened)
+
+- **ALF is its own entity.** It runs on its own server around the clock, with its own inboxes, memory, name and personality (plan 5, Task 5). It scouts, qualifies, emails, follows up, answers, books and updates HubSpot by itself, and hands off to a BDR only when a person is needed. It never depends on a chat being open.
+- **Claude is for when a person wants something from ALF; Slack is for when ALF has something to tell a person.**
+  - LLM chat, through ALF's MCP server: what did you do today; why this company; prep me for this call; go after these; leave this one alone and remember why; save what I learned on a call; which triggers book the most meetings.
+  - ALF's Slack channel: the log, one line per event (`✉️ Emailed Mike Tran, Ridgeline`), details in the thread.
+  - A Slack ping only when a BDR is needed: who, what to do now, the phone number, what they said, what they care about, and what ALF would say.
+  - Team channel (#bell at Brewbird): one post per deal ALF creates.
+  - HubSpot: the record.
+- **A BDR's day:** Slack pings them to call Mike. They ask Claude for the full story, make the call, and tell Claude how it went. ALF takes it from there.
+- ALF speaks the same way everywhere: same name, same voice, in Slack and in chat.
+- **Credit.** A BDR gets the credit for every meeting and deal ALF books: ALF fills the deal's existing `bdr` field with a person, never with ALF. The BDR is the one who already owns the company or contact; if nobody does, take turns across the BDRs listed in config. That BDR also gets ALF's hand-offs for the account from then on. ALF's part is recorded separately (for example `alf_sourced` = yes, plus the trigger that started it); `deal_source` stays `BDR`. In the proof, Rasheed is the BDR. How Brewbird counts credit for pay is John's decision; nothing in the build depends on it.
+- No Slack Home page.
+
 ## For later (logged 2026-12-29, not built)
 
 - Trigger lines open with few words: mostly "Congrats on", "Heard" and "Saw". Revisit variety once real triggers flow.

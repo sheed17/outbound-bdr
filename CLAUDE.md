@@ -17,7 +17,7 @@ This is production software that will email real people for a real company. Buil
 If a plan and the design disagree, follow the plan and tell me.
 
 ## Rules that never bend
-1. No email leaves without a recorded human approval. Replies to prospects are always handled by a person, permanently.
+1. Each action has an autonomy level: approve or auto. On approve, a person clicks first. On auto, ALF does it by itself: cold emails, follow-ups, replies it's sure about, and booking a clear time that's free. It hands off to a BDR when a person is needed. Auto runs in the Deskpour proof, where every recipient is my own inbox. In live mode every action starts on approve until John agrees in writing. ALLOWED_RECIPIENTS, the daily cap, opt-outs and the pause command always apply.
 2. In proof mode, email only `ALLOWED_RECIPIENTS`. Never touch HubSpot portal 40006815 or a Brewbird domain.
 3. Models return structured data. Only code sends email or writes to HubSpot.
 4. An unsubscribe is permanent, from any state.

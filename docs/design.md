@@ -203,12 +203,22 @@ A cold-email platform handles sending, rotation and warm-up. The engine decides 
 
 ## Humans in the loop
 
-People make calls, approve what we choose to gate, and steer the agent in chat.
+ALF is its own entity: it does the whole job itself and hands off to a BDR only when a person is needed (locked 2026-12-30, see `docs/decisions.md`). **Claude is for when a person wants something from ALF; Slack is for when ALF has something to tell a person.**
+
+| Place | Job |
+| --- | --- |
+| LLM chat (Claude, through ALF's MCP server) | Ask, direct, add notes, see what it did and why: "what did you do today", "prep me for this call", "leave this one alone and remember why" |
+| ALF's Slack channel | The log, one line per event (`✉️ Emailed Mike Tran, Ridgeline`), details in the thread |
+| A Slack ping | Only when a BDR is needed: who, what to do now, the phone number, what they said, what they care about, what ALF would say |
+| Team channel (#bell) | One post per deal ALF creates |
+| HubSpot | The record |
+
+**Credit.** A BDR gets the credit for every meeting and deal ALF books: the deal's `bdr` field is a person, never ALF. It is whoever owns the company or contact, or else the next BDR in turn from config, who then gets the account's hand-offs too. ALF's part goes in its own field (`alf_sourced`, plus the trigger); `deal_source` stays `BDR`.
 
 - **Call tasks.** The engine creates a HubSpot task for a BDR with the trigger, why the account qualified, what was sent, and whether the number is direct. A booking, a stop or a conversation changes the sequence at once; an unanswered call does not.
 - **Immediate calls.** A positive reply or a stacked signal creates a call task due within the hour, matching the team’s rule for replies.
-- **Approvals.** Drafts arrive in Slack with the trigger, its source and Approve, Edit or Reject. Edits are saved to improve the writer.
-- **Chat control.** Anyone on the team can ask what is in flight or why an account was skipped, and can pause an account or stop all sending.
+- **Approvals.** While an action is on `approve`, its drafts arrive in Slack with the trigger and Approve, Edit or Reject. Edits are saved to improve the writer. On `auto` the card becomes a one-line log entry.
+- **Chat control.** Through the MCP server, anyone on the team can ask what is in flight or why an account was skipped, and can pause an account or stop all sending. Every action goes through the same checks as the cards.
 - **Account executive handoff.** The deal carries the thread, the account facts and what the prospect asked about.
 
 **Slack for the first version, not WhatsApp.** The agent has to start conversations itself, for alerts and approvals. On the WhatsApp Business Platform, free-form messages can only be sent inside a 24-hour window that opens when the user writes first, and anything outside it needs a pre-approved template ([Meta pricing docs](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing)). Slack has no such limit, supports buttons, and the team already uses it. The chat layer sits behind one interface, so WhatsApp can be added later.
@@ -221,7 +231,7 @@ Autonomy is a setting per action, so trust can be raised one action at a time wi
 | --- | --- | --- |
 | Shadow | The agent decides and drafts; nothing is sent or written | All real accounts |
 | Approve | A human clicks before each send | Every email in the live pilot |
-| Auto | Sent at once, with a daily sample reviewed | Test inboxes only, until leadership agrees |
+| Auto | Done at once: cold emails, follow-ups, replies it's sure about, and booking a clear free time; hands off to a BDR when a person is needed | The Deskpour proof (every recipient is Rasheed's own inbox); live only after John agrees in writing |
 
 **Who the agent may work**
 
