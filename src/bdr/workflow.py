@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from bdr.adapters.chat import Chat
 from bdr.adapters.crm import Crm
 from bdr.adapters.mailer import InboundEmail, Mailer, MailEvent, MailRejected
+from bdr.agents.llm import DraftFailed, ModelCapReached
 from bdr.agents.reply_reader import Reader, ReplyRead
 from bdr.agents.writer import Writer
 from bdr.clock import (
@@ -47,7 +48,15 @@ from bdr.models import (
     Suppression,
     Trigger,
 )
-from bdr.rules import copy_problems, new_text, recipient_problems, send_blockers, strip_ours, with_footer
+from bdr.rules import (
+    PLAIN_UNSUBSCRIBE,
+    copy_problems,
+    new_text,
+    recipient_problems,
+    send_blockers,
+    strip_ours,
+    with_footer,
+)
 from bdr.states import SEQUENCE_STATES, TERMINAL_STATES, Event, State, transition
 
 log = logging.getLogger(__name__)
@@ -96,11 +105,6 @@ ADVANCING_KINDS = (
 ENGAGED = ("meeting", "question", "objection", "referral", "soft_no")
 INTERESTED = ("meeting", "question", "objection")
 CONFIDENCE_FLOOR = 0.75
-PLAIN_UNSUBSCRIBE = re.compile(
-    r"^\W*(stop|unsubscribe|remove me|remove|opt out|please stop|stop emailing me"
-    r"|take me off( your list)?)\W*$",
-    re.I,
-)
 DELETION_OR_LEGAL = re.compile(
     r"\b(delete|erase|remove) (my|our) (data|information|info)\b|\blawyer|\blegal\b", re.I
 )
@@ -355,12 +359,32 @@ class Workflow:
                 .where(Contact.company_id == c.company_id, Contact.id != c.id, Message.step == 1)
             ).all()
             avoid = [self.opening(b) for b in colleague_bodies if b]
-        if step == 1:
-            draft = self.writer.write_first(c, co, trigger, self.company, avoid)
-            if self.opening(draft.body) in avoid:
-                raise RuntimeError("writer repeated a colleague's opening")
-        else:
-            draft = self.writer.write_follow_up(c, co, step, self.company)
+            avoid_templates = list(  # two people at one company never get the same version
+                s.scalars(
+                    select(Message.template)
+                    .join(Contact, Contact.id == Message.contact_id)
+                    .where(
+                        Contact.company_id == c.company_id,
+                        Contact.id != c.id,
+                        Message.step == step,
+                        Message.template.is_not(None),
+                    )
+                    .distinct()
+                )
+            )
+        try:
+            if step == 1:
+                draft = self.writer.write_first(c, co, trigger, self.company, avoid, avoid_templates)
+                if self.opening(draft.body) in avoid:
+                    raise RuntimeError("writer repeated a colleague's opening")
+            else:
+                draft = self.writer.write_follow_up(c, co, step, self.company, avoid_templates)
+        except DraftFailed as e:
+            self._draft_failed(cid, wanted, e, f"email {step}")
+            return
+        except ModelCapReached:
+            self._cap_alert()
+            raise
         body = with_footer(draft.body, self.company)
         if problems := copy_problems(body):
             raise RuntimeError(f"draft failed copy rules: {problems}")
@@ -380,6 +404,7 @@ class Workflow:
                 subject=draft.subject,
                 body=body,
                 status="draft",
+                template=draft.template,
                 idempotency_key=f"{cid}:{c.sequence_no}:{step}",
                 expires_at=expires,
                 created_at=now,
@@ -389,6 +414,28 @@ class Workflow:
             if not reapprove:
                 self._fire(s, c, Event.DRAFTED)
             self._post_draft(s, c, m, nudge_at=add_business_days(now, 1, self.settings), kind="nudge_draft")
+
+    def _draft_failed(self, cid: int, wanted: State, e: DraftFailed, what: str) -> None:
+        """The writer could not meet the rules. A person decides: redraft, or stop."""
+        with self.sf.begin() as s:
+            c = self._lock(s, cid)
+            if c.state is not wanted or c.open_decision:
+                return
+            self._decision(
+                s,
+                c,
+                "draft_failed",
+                f"The writer could not draft {what} within the rules: {', '.join(e.problems)}",
+            )
+
+    def _cap_alert(self) -> None:
+        with self.sf.begin() as s:
+            today = self.now().astimezone(PT).date()
+            self._alert(
+                s,
+                "Today's model spending cap is reached. Drafting resumes tomorrow; replies are still read.",
+                dedupe=f"model_cap:{today}",
+            )
 
     def _post_draft(self, s: Session, c: Contact, m: Message, nudge_at: datetime, kind: str) -> None:
         self._job(s, "card_approval", dedupe=f"card:{m.id}:0", message_id=m.id)
@@ -735,7 +782,11 @@ class Workflow:
                 return
             c = s.get(Contact, m.contact_id)
             from_suppressed = c.state is State.SUPPRESSED or self._is_suppressed(s, p["sender"])
-            thread = [x.body or "" for x in self._thread(s, c.id) if x.id != m.id]
+            thread = [  # what the prospect actually saw or wrote; never unsent drafts
+                x.body or ""
+                for x in self._thread(s, c.id)
+                if x.id != m.id and x.status in ("sent", "queued", "received")
+            ]
         if from_suppressed:
             with self.sf.begin() as s:
                 c, m = self._locked_message(s, p["message_id"])
@@ -947,7 +998,14 @@ class Workflow:
             src = s.get(Message, answers)
             r = ReplyRead.model_validate(src.read) if src.read else None
         offer = offer_slots(self.now(), self.settings) if r and r.category == "meeting" else None
-        draft = self.writer.write_reply(c, unanswered, r, self.company, kind, offer)
+        try:
+            draft = self.writer.write_reply(c, unanswered, r, self.company, kind, offer)
+        except DraftFailed as e:
+            self._draft_failed(cid, State.CONVERSING, e, "a reply")
+            return
+        except ModelCapReached:
+            self._cap_alert()
+            raise
         body = with_footer(draft.body, self.company)
         if problems := copy_problems(body, cold=False):
             raise RuntimeError(f"reply draft failed copy rules: {problems}")
@@ -965,6 +1023,7 @@ class Workflow:
                 subject=draft.subject,
                 body=body,
                 status="draft",
+                template=draft.template,
                 idempotency_key=key,
                 answers_message_id=answers,
                 thread_ref=src.thread_ref,
@@ -1256,9 +1315,11 @@ class Workflow:
                 )
             elif choice == "continue":
                 self._continue(s, c)
-            elif choice == "redraft" and reason in ("reply_rejected", "cc_blocked"):
+            elif choice == "redraft" and reason in ("reply_rejected", "cc_blocked", "draft_failed"):
                 if c.state is State.SENDING:  # a sequence email: same step, a new draft and a new approval
                     self._job(s, "draft", contact_id=c.id, step=c.step + 1, reapprove=True)
+                elif c.state is State.READY:
+                    self._job(s, "draft", contact_id=c.id, step=c.step + 1)
                 else:
                     last_in = s.scalar(
                         select(func.max(Message.id)).where(

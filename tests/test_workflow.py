@@ -1212,3 +1212,60 @@ def test_reply_draft_expires_a_day_before_the_first_offered_time(wf):
     wf.reply(cid, "Sure, when works?", read("meeting"))
     first, _ = offer_slots(wf.clock.now, wf.settings)
     assert wf.draft(cid).expires_at == first - timedelta(hours=24)
+
+
+# ======================================== Task 6: templates and failed drafts
+
+
+def test_message_records_template_version(wf):
+    cid = wf.started()
+    assert wf.draft(cid).template == "fake-1@v1"
+
+
+def test_colleagues_never_get_the_same_template(wf):
+    co = wf.company()
+    wf.started("dana@test.com", company_id=co)
+    wf.started("sam@test.com", company_id=co, role="side")
+    firsts = [c for c in wf.writer.calls if c[0] == "first"]
+    assert firsts[1][3] == ("fake-1@v1",)  # the second contact was told to avoid the first one's template
+
+
+def test_failed_draft_asks_a_person_then_redrafts(wf):
+    from bdr.agents.llm import DraftFailed
+
+    wf.writer.fail_next = DraftFailed(["unsupported_detail:March"])
+    cid = wf.contact()
+    wf.wf.start(cid)
+    wf.run()
+    assert wf.get(cid).open_decision == "draft_failed"
+    assert any(r == "draft_failed" and "March" in t for _, r, t in wf.chat.decision_cards)
+    assert not wf.messages(cid, direction="out")
+    wf.wf.decide(cid, "redraft", "U1")
+    wf.run()
+    assert wf.draft(cid).step == 1 and wf.get(cid).open_decision is None
+
+
+def test_failed_reply_draft_asks_a_person(wf):
+    from bdr.agents.llm import DraftFailed
+
+    cid = wf.started()
+    wf.approve(cid)
+    wf.writer.fail_next = DraftFailed(["denies_automation"])
+    wf.reply(cid, "What does it cost?", read("question"))
+    assert wf.get(cid).open_decision == "draft_failed"
+    wf.wf.decide(cid, "redraft", "U1")
+    wf.run()
+    assert wf.messages(cid, direction="out", status="draft")
+
+
+def test_model_cap_reschedules_the_draft_and_alerts_once(wf):
+    from bdr.agents.llm import ModelCapReached
+
+    wf.writer.fail_next = ModelCapReached(wf.clock.now + timedelta(hours=14))
+    cid = wf.contact()
+    wf.wf.start(cid)
+    wf.run()
+    assert not wf.messages(cid, direction="out")
+    assert sum("model spending cap" in a for a in wf.chat.alerts) == 1
+    wf.advance(hours=15)
+    assert wf.draft(cid).step == 1

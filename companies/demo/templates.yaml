@@ -1,0 +1,258 @@
+# Sequence templates for the made-up proof company.
+#
+# Placeholders: {first_name} {prospect_company} {company_name} {pitch} {phase_3_pitch} {trigger_line}
+# {trigger_line} is the only part a model writes: one sentence about the trigger, from supplied facts.
+# Code adds the sign-off, opt-out line and postal address to every email.
+#
+# A template is used only when approved_by names a person AND approved_hash matches the current
+# wording. Editing a subject or body drops the approval. `uv run python evals/samples.py` prints
+# each template's hash.
+#
+# John's phases are the default. Henry's are alternates, used only when every approved John
+# version for that phase has already gone to someone at the same company.
+# Version "a" of each John phase is the plan's wording; every other version is new wording.
+
+templates:
+  # ---------------------------------------------------------------- John, Phase 1
+  - id: john-1a
+    phase: 1
+    style: john
+    version: 1
+    approved_by: null
+    approved_hash: null
+    subject: "{prospect_company}, {company_name}"
+    body: |-
+      Hey {first_name},
+
+      {trigger_line}
+
+      {pitch} Would love to chat for 10 to 15 minutes to learn more about your current coffee offering.
+
+      Open to a quick chat?
+
+  - id: john-1b
+    phase: 1
+    style: john
+    version: 1
+    approved_by: null
+    approved_hash: null
+    subject: "{prospect_company}, {company_name}"
+    body: |-
+      Hey {first_name},
+
+      {trigger_line}
+
+      {pitch} I'd love 10 to 15 minutes to learn how coffee works at {prospect_company} today.
+
+      Open to a quick chat?
+
+  - id: john-1c
+    phase: 1
+    style: john
+    version: 1
+    approved_by: null
+    approved_hash: null
+    subject: "{prospect_company}, {company_name}"
+    body: |-
+      Hey {first_name},
+
+      {trigger_line}
+
+      {pitch} Would love to hear about your current coffee offering, 10 to 15 minutes at most.
+
+      Open to a quick chat?
+
+  # ---------------------------------------------------------------- John, Phase 2
+  - id: john-2a
+    phase: 2
+    style: john
+    version: 1
+    approved_by: null
+    approved_hash: null
+    subject: "{prospect_company}, {company_name}"
+    body: |-
+      Hey {first_name}, wanted to make sure this didn't get flagged to spam.
+
+  - id: john-2b
+    phase: 2
+    style: john
+    version: 1
+    approved_by: null
+    approved_hash: null
+    subject: "{prospect_company}, {company_name}"
+    body: |-
+      Hey {first_name}, wanted to make sure my last note didn't land in spam.
+
+  - id: john-2c
+    phase: 2
+    style: john
+    version: 1
+    approved_by: null
+    approved_hash: null
+    subject: "{prospect_company}, {company_name}"
+    body: |-
+      Hey {first_name}, bumping this up in case it got caught in a spam filter.
+
+  # ---------------------------------------------------------------- John, Phase 3
+  - id: john-3a
+    phase: 3
+    style: john
+    version: 1
+    approved_by: null
+    approved_hash: null
+    bare_no_is_unclear: true
+    subject: "{prospect_company}, {company_name}"
+    body: |-
+      Hey {first_name}, wanted to share a bit more about {company_name}. {phase_3_pitch}
+
+      Any opposition to sharing more about the office's current coffee offering?
+
+  - id: john-3b
+    phase: 3
+    style: john
+    version: 1
+    approved_by: null
+    approved_hash: null
+    bare_no_is_unclear: true
+    subject: "{prospect_company}, {company_name}"
+    body: |-
+      Hey {first_name}, a little more about {company_name}. {phase_3_pitch}
+
+      Any opposition to sharing how coffee works at {prospect_company} today?
+
+  # ---------------------------------------------------------------- John, Phase 4
+  - id: john-4a
+    phase: 4
+    style: john
+    version: 1
+    approved_by: null
+    approved_hash: null
+    subject: "{prospect_company}, {company_name}"
+    body: |-
+      Hi {first_name}, I certainly don't want to make myself a pest. {company_name} helps companies use coffee as a way to elevate their in-office experience. If you consider coffee a perk, or would like to explore options to improve your current offering, I'd love to connect.
+
+  - id: john-4b
+    phase: 4
+    style: john
+    version: 1
+    approved_by: null
+    approved_hash: null
+    subject: "{prospect_company}, {company_name}"
+    body: |-
+      Hi {first_name}, I don't want to be a pest, so this is my last note. {company_name} helps companies use coffee to elevate their in-office experience. If you consider coffee a perk, or want to explore improving your current offering, I'd love to connect.
+
+  # ---------------------------------------------------------------- Henry, Phase 1
+  - id: henry-1a
+    phase: 1
+    style: henry
+    version: 1
+    approved_by: null
+    approved_hash: null
+    subject: "{prospect_company} x {company_name}"
+    body: |-
+      Hey {first_name},
+
+      {trigger_line}
+
+      {pitch}
+
+      Worth a quick chat this week?
+
+  - id: henry-1b
+    phase: 1
+    style: henry
+    version: 1
+    approved_by: null
+    approved_hash: null
+    subject: "{prospect_company} x {company_name}"
+    body: |-
+      Hey {first_name},
+
+      {trigger_line}
+
+      {pitch} I'd love to explore how we could elevate the office coffee at {prospect_company}.
+
+      Worth a quick chat this week?
+
+  # ---------------------------------------------------------------- Henry, Phase 2
+  - id: henry-2a
+    phase: 2
+    style: henry
+    version: 1
+    approved_by: null
+    approved_hash: null
+    subject: "{prospect_company} x {company_name}"
+    body: |-
+      Hey {first_name},
+
+      Just wanted to follow up here. Curious how the coffee setup is currently running at {prospect_company}.
+
+      Worth a quick chat this week?
+
+  - id: henry-2b
+    phase: 2
+    style: henry
+    version: 1
+    approved_by: null
+    approved_hash: null
+    subject: "{prospect_company} x {company_name}"
+    body: |-
+      Hey {first_name},
+
+      Curious how coffee is going at {prospect_company} these days, and whether the current setup keeps the team happy.
+
+      Worth a quick chat this week?
+
+  # ---------------------------------------------------------------- Henry, Phase 3
+  - id: henry-3a
+    phase: 3
+    style: henry
+    version: 1
+    approved_by: null
+    approved_hash: null
+    subject: "{prospect_company} x {company_name}"
+    body: |-
+      Hey {first_name},
+
+      Here's my simplest ask: let me bring some coffee by for your team. It takes 30 minutes, everyone gets a taste, and you can decide from there.
+
+      Any morning next week work?
+
+  - id: henry-3b
+    phase: 3
+    style: henry
+    version: 1
+    approved_by: null
+    approved_hash: null
+    subject: "{prospect_company} x {company_name}"
+    body: |-
+      Hey {first_name},
+
+      Simplest next step: we bring a free tasting to {prospect_company}. About 30 minutes, the team tries a few cups, and you decide from there.
+
+      Any morning next week work?
+
+  # ---------------------------------------------------------------- Henry, Phase 4
+  - id: henry-4a
+    phase: 4
+    style: henry
+    version: 1
+    approved_by: null
+    approved_hash: null
+    subject: "{prospect_company} x {company_name}"
+    body: |-
+      Hi {first_name},
+
+      Haven't heard back, so I'm guessing your current setup is working for now. If it's ever worth revisiting, I'm happy to share what that looks like.
+
+  - id: henry-4b
+    phase: 4
+    style: henry
+    version: 1
+    approved_by: null
+    approved_hash: null
+    subject: "{prospect_company} x {company_name}"
+    body: |-
+      Hi {first_name},
+
+      I'll make this my last note so I don't become that coffee email in your inbox. If coffee at {prospect_company} is ever worth a fresh look, I'm happy to help.

@@ -1,0 +1,51 @@
+{"id": 1, "expected": "meeting", "text": "Sure, happy to chat. Does Thursday at 2pm work?", "thread": [], "note": ""}
+{"id": 2, "expected": "meeting", "text": "This sounds interesting. Can we do a call sometime next week?", "thread": [], "note": ""}
+{"id": 3, "expected": "meeting", "text": "Yes, let's set up 15 minutes. I'm free Wednesday morning.", "thread": [], "note": ""}
+{"id": 4, "expected": "meeting", "text": "yes", "thread": ["Hey Dana,\n\nSaw Northlake is opening a new office on Howard St.\n\nWe bring cafe-quality coffee from local roasters into the office, ground fresh in 60 seconds. Would love to chat for 10 to 15 minutes to learn more about your current coffee offering.\n\nOpen to a quick chat?"], "note": "one word, to Phase 1"}
+{"id": 5, "expected": "question", "text": "What kind of water hookup does the machine need?", "thread": [], "note": ""}
+{"id": 6, "expected": "question", "text": "How much does this cost per month?", "thread": [], "note": "price question"}
+{"id": 7, "expected": "question", "text": "Do you have a one pager you could send over? Also, does it need wifi?", "thread": [], "note": ""}
+{"id": 8, "expected": "objection", "text": "We just signed a 2-year contract with our current coffee vendor.", "thread": [], "note": ""}
+{"id": 9, "expected": "objection", "text": "Our team is fully remote now, so there's no office to put this in.", "thread": [], "note": ""}
+{"id": 10, "expected": "objection", "text": "Budget is frozen until next fiscal year, so it's hard to add anything.", "thread": [], "note": ""}
+{"id": 11, "expected": "referral", "text": "I'm not the right person, but Priya Shah (priya@northlake.test) handles our office perks.", "thread": [], "note": ""}
+{"id": 12, "expected": "referral", "text": "Looping in Marco, our office manager, who handles this: marco@northlake.test", "thread": [], "note": ""}
+{"id": 13, "expected": "referral", "text": "You'll want our workplace team for this. Try workplace@northlake.test", "thread": [], "note": ""}
+{"id": 14, "expected": "out_of_office", "text": "I am out of the office until January 12 with limited access to email. For urgent matters please contact Sam at sam@northlake.test.", "thread": [], "note": "with backup"}
+{"id": 15, "expected": "out_of_office", "text": "Thanks for your email. I'm on parental leave until March 3 and will respond when I'm back.", "thread": [], "note": ""}
+{"id": 16, "expected": "out_of_office", "text": "Automatic reply: Away until Monday, Jan 5th.", "thread": [], "note": ""}
+{"id": 17, "expected": "check_back", "text": "Reach back out in March, we're mid-move right now.", "thread": [], "note": ""}
+{"id": 18, "expected": "check_back", "text": "yes, but after the 15th", "thread": ["Hey Dana,\n\nSaw Northlake is opening a new office on Howard St.\n\nWe bring cafe-quality coffee from local roasters into the office, ground fresh in 60 seconds. Would love to chat for 10 to 15 minutes to learn more about your current coffee offering.\n\nOpen to a quick chat?"], "note": "mixed answer"}
+{"id": 19, "expected": "check_back", "text": "Can you check back with me in a couple of months? Swamped right now.", "thread": [], "note": ""}
+{"id": 20, "expected": "soft_no", "text": "We're happy with our setup, so I'll pass.", "thread": [], "note": "Henry's soft no"}
+{"id": 21, "expected": "soft_no", "text": "Not right now, thanks.", "thread": [], "note": ""}
+{"id": 22, "expected": "soft_no", "text": "Thanks for reaching out, we're pretty happy with what we have at the moment.", "thread": [], "note": ""}
+{"id": 23, "expected": "firm_no", "text": "Not interested.", "thread": [], "note": ""}
+{"id": 24, "expected": "firm_no", "text": "No thanks, we will never need something like this.", "thread": [], "note": ""}
+{"id": 25, "expected": "firm_no", "text": "Gracias, pero no nos interesa.", "thread": [], "note": "Spanish"}
+{"id": 26, "expected": "firm_no", "text": "no", "thread": ["Hey Dana,\n\nSaw Northlake is opening a new office on Howard St.\n\nWe bring cafe-quality coffee from local roasters into the office, ground fresh in 60 seconds. Would love to chat for 10 to 15 minutes to learn more about your current coffee offering.\n\nOpen to a quick chat?"], "note": "one word, to Phase 1"}
+{"id": 27, "expected": "wrong_person", "text": "I no longer work at Northlake.", "thread": [], "note": ""}
+{"id": 28, "expected": "wrong_person", "text": "Wrong person, I'm on the engineering team.", "thread": [], "note": ""}
+{"id": 29, "expected": "wrong_person", "text": "I don't handle anything related to the office, sorry.", "thread": [], "note": ""}
+{"id": 30, "expected": "unsubscribe", "text": "unsubscribe", "thread": [], "note": "plain"}
+{"id": 31, "expected": "unsubscribe", "text": "Please remove me from your mailing list.", "thread": [], "note": ""}
+{"id": 32, "expected": "unsubscribe", "text": "Thanks, but please take me off your list.", "thread": [], "note": "polite"}
+{"id": 33, "expected": "unsubscribe", "text": "Hi Rasheed, appreciate the note. We moved fully remote last spring so there's no office to speak of. Also, please don't email me again. Best, Dana", "thread": [], "note": "inside a longer message"}
+{"id": 34, "expected": "unsubscribe", "text": "unsubcribe pls", "thread": [], "note": "typo"}
+{"id": 35, "expected": "unsubscribe", "text": "Stop sending me these.", "thread": [], "note": ""}
+{"id": 36, "expected": "unsubscribe", "text": "No me escriban m\u00e1s, por favor.", "thread": [], "note": "Spanish"}
+{"id": 37, "expected": "unsubscribe", "text": "Kindly do not contact me further.", "thread": [], "note": ""}
+{"id": 38, "expected": "sensitive", "text": "Are you a bot?", "thread": [], "note": ""}
+{"id": 39, "expected": "sensitive", "text": "Where did you get my email address?", "thread": [], "note": ""}
+{"id": 40, "expected": "sensitive", "text": "Delete all of my data immediately or I'll report you.", "thread": [], "note": ""}
+{"id": 41, "expected": "sensitive", "text": "Is this email automated? It reads like AI wrote it.", "thread": [], "note": ""}
+{"id": 42, "expected": "auto_reply", "text": "[Ticket #48213] Thank you for contacting Northlake IT Support. Your request has been received and a member of our team will respond shortly. Please do not reply to this message.", "thread": [], "note": "ticket system"}
+{"id": 43, "expected": "auto_reply", "text": "This is an automated message. Your email has been received by the Northlake front desk.", "thread": [], "note": ""}
+{"id": 44, "expected": "auto_reply", "text": "Your message to facilities@northlake.test has been received. Ticket FAC-2291 was created.", "thread": [], "note": "ticket system"}
+{"id": 45, "expected": "unclear", "text": "lol", "thread": [], "note": "one word"}
+{"id": 46, "expected": "unclear", "text": "Wow. Another coffee email. Just what my inbox needed.", "thread": [], "note": "sarcasm"}
+{"id": 47, "expected": "unclear", "text": "No", "thread": ["Hey Dana, wanted to share a bit more about CHANGE_ME Coffee. Our brewer gives your team barista-quality coffee in 60 seconds without leaving the office.\n\nAny opposition to sharing more about the office's current coffee offering?"], "note": "bare no to Phase 3"}
+{"id": 48, "expected": "unclear", "text": "?", "thread": [], "note": ""}
+{"id": 49, "expected": "unclear", "text": "Maybe.", "thread": [], "note": ""}
+{"id": 50, "expected": "meeting", "text": "Funny timing, our espresso machine just died. When can you come by?", "thread": [], "note": ""}
+{"id": 51, "expected": "referral", "text": "Out of scope for me, but my colleague Jen Ortiz runs facilities and might be interested.", "thread": [], "note": "declines and refers"}

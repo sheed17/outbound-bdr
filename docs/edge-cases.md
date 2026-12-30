@@ -27,6 +27,10 @@ How this system can break and what it must do instead. From a stress test of all
 | 18 | A colleague replies yes while we chase another | Hold everyone else at the company | P1 T5, P3 T5 |
 | 68 | "We're happy with our setup, I'll pass" | Offer a pop-up; don't treat it as a hard no | P1 T5, T6 |
 | 69 | Two colleagues compare our emails | Different angle for each, same sender | P1 T5 |
+| 80 | A bare "no" to "Any opposition to sharing more?" | It can mean "go ahead": a person reads it, no model | P1 T6 |
+| 81 | The writer cannot meet the copy rules after 2 retries | A decision card: redraft or stop. Nothing is sent | P1 T6 |
+| 82 | Someone edits an approved template's wording | The approval no longer counts until a person approves the new wording | P1 T6 |
+| 83 | A trigger mentions money ("raised a $40M Series B") | The line may not repeat the figure; pricing check retries it | P1 T6 |
 
 ## Timing and systems
 
