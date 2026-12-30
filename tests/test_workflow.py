@@ -172,6 +172,8 @@ def wf(session_factory):
     h = Harness(session_factory)
     yield h
     assert h.wf.forgotten_contacts() == [], "an active contact has no next step"
+    h.business_days(10)  # let no-op timers drain, so only real next steps count
+    assert h.wf.forgotten_contacts() == [], "an active contact has no next step after 10 business days"
     with h.sf() as s:
         failed = s.scalars(select(Job).where(Job.status == "failed", Job.kind != "alert")).all()
     assert not [(j.kind, j.last_error) for j in failed if not getattr(h, "failures_expected", False)]
@@ -872,3 +874,110 @@ def test_auto_reply_in_conversation_keeps_the_quiet_timer(wf):
     wf.reply(cid, "Thanks, your message was received.", read("auto_reply"))
     wf.business_days(2)
     assert wf.draft(cid).idempotency_key.startswith("nudge:")
+
+
+# ======================================== Final review fixes
+
+
+def _conversing(wf):
+    cid = wf.started()
+    wf.approve(cid)
+    wf.reply(cid, "Tell me more", read("question"))
+    wf.approve(cid)
+    return cid
+
+
+def test_interested_on_unclear_reply_mid_conversation_drafts_an_answer(wf):
+    cid = _conversing(wf)
+    wf.reply(cid, "hmm maybe", read("question", confidence=0.4))
+    assert wf.chat.decision_cards[-1][1] == "reply"
+    wf.wf.decide(cid, "interested", "U1")
+    wf.run()
+    assert wf.get(cid).state is State.CONVERSING and wf.draft(cid).answers_message_id
+
+
+def test_continue_on_unclear_reply_mid_conversation_keeps_a_next_step(wf):
+    cid = _conversing(wf)
+    wf.reply(cid, "hmm maybe", read("question", confidence=0.4))
+    wf.wf.decide(cid, "continue", "U1")
+    wf.business_days(10)
+    assert wf.wf.forgotten_contacts() == []
+
+
+def test_rejecting_a_reapproval_draft_stops_the_contact(wf):
+    cid = wf.started()
+    wf.wf.pause_all("U1")
+    wf.approve(cid)
+    wf.business_days(2)
+    wf.wf.resume_all("U1")
+    wf.run()
+    wf.wf.reject(wf.draft(cid).id, "U1")
+    wf.run()
+    assert wf.get(cid).state is State.STOPPED
+
+
+def test_reply_marked_sent_after_unclear_send_gets_a_quiet_timer(wf):
+    cid = wf.started()
+    wf.approve(cid)
+    wf.reply(cid, "Tell me more", read("question"))
+    wf.mailer.fail_next = TimeoutError("timed out")
+    wf.approve(cid)
+    wf.wf.decide(cid, "sent", "U1")
+    wf.business_days(2)
+    assert wf.draft(cid).idempotency_key.startswith("nudge:")
+
+
+def test_sent_event_before_queued_is_recorded_is_reconciled(wf):
+    cid = wf.started()
+    original = wf.mailer.send_first
+
+    def racing_send(contact, message):
+        ref = original(contact, message)
+        event = MailEvent(kind="sent", provider_id=ref, thread_ref=f"thread-{cid}", at=wf.clock.now)
+        wf.mailer.events.append(event)
+        wf.wf.on_mail_event(event)  # the webhook beats our own write
+        return ref
+
+    wf.mailer.send_first = racing_send
+    wf.wf.approve(wf.draft(cid).id, "U1")
+    wf.run(deliver=False)
+    assert wf.messages(cid, direction="out")[0].status == "queued"
+    wf.business_days(1, deliver=False)
+    c = wf.get(cid)
+    assert wf.messages(cid, direction="out")[0].status == "sent" and c.state is State.WAITING
+
+
+def test_queued_too_long_asks_a_person(wf):
+    cid = wf.started()
+    wf.wf.approve(wf.draft(cid).id, "U1")
+    wf.run(deliver=False)
+    wf.business_days(1, deliver=False)
+    assert wf.messages(cid, direction="out")[0].status == "needs_human"
+    assert [d for d in wf.chat.decision_cards if d[1] == "send_unknown"]
+
+
+def test_resume_after_recall_asks_a_person(wf):
+    cid = wf.started()
+    wf.wf.approve(wf.draft(cid).id, "U1")
+    wf.run(deliver=False)
+    wf.wf.pause_all("U1")
+    wf.run(deliver=False)
+    wf.wf.resume_all("U1")
+    wf.run(deliver=False)
+    assert wf.messages(cid, direction="out")[0].status == "needs_human"
+    assert wf.get(cid).state is State.HUMAN_HOLD and len(wf.mailer.sends) == 1
+
+
+def test_slow_send_never_overwrites_needs_human(wf):
+    cid = wf.started()
+    original = wf.mailer.send_first
+
+    def slow_send(contact, message):
+        ref = original(contact, message)
+        run_due_jobs(wf.sf, wf.wf.handlers(), wf.clock.now + timedelta(minutes=10))  # lease expired
+        return ref
+
+    wf.mailer.send_first = slow_send
+    wf.approve(cid)
+    (m,) = wf.messages(cid, direction="out")
+    assert m.status == "needs_human" and m.provider_id and len(wf.mailer.sends) == 1

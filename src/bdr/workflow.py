@@ -72,6 +72,20 @@ TIMER_KINDS = (
     "decision_reminder",
     "booking_reminder",
 )
+# Jobs that can move a contact forward. Nudges, cards and CRM writes never do.
+ADVANCING_KINDS = (
+    "draft",
+    "reply_draft",
+    "send",
+    "follow_up",
+    "check_queued",
+    "classify",
+    "resume",
+    "quiet",
+    "over",
+    "decision_reminder",
+    "booking_reminder",
+)
 ENGAGED = ("meeting", "question", "objection", "referral", "soft_no")
 INTERESTED = ("meeting", "question", "objection")
 CONFIDENCE_FLOOR = 0.75
@@ -434,6 +448,8 @@ class Workflow:
                 if c.state is State.AWAITING_APPROVAL:
                     self._fire(s, c, Event.REJECTED, reason=f"draft rejected by {by}")
                     self._end_sequence(s, c)
+                elif c.state is State.SENDING:  # a re-approval draft: rejecting it stops, like the first
+                    self._stop(s, c, Event.STOP, f"draft rejected by {by}")
             else:
                 self._decision(
                     s,
@@ -487,8 +503,12 @@ class Workflow:
                 self._send_unknown(s, c, m, repr(e))
             return
         with self.sf.begin() as s:
-            m = s.get(Message, m.id, with_for_update=True)
-            m.status, m.provider_id = "queued", ref
+            c, m = self._locked_message(s, m.id)
+            m.provider_id = ref
+            if m.status != "sending":  # another worker already handed it to a person: keep that
+                self._alert(s, f"Email to {c.email} was accepted ({ref}) after it was marked needs_human.")
+                return
+            m.status = "queued"
             self._job(
                 s,
                 "check_queued",
@@ -537,11 +557,19 @@ class Workflow:
         )
 
     def _h_check_queued(self, p: dict) -> None:
-        with self.sf.begin() as s:
+        """Queued for a business day: ask the provider what happened; if it can't say, ask a person."""
+        with self.sf() as s:
             m = s.get(Message, p["message_id"])
+            if m.status != "queued":
+                return
+            since, ref = m.created_at, m.provider_id
+        for event in self.mailer.fetch_events(since):
+            if event.provider_id == ref and event.kind in ("sent", "bounce"):
+                self.on_mail_event(event)
+        with self.sf.begin() as s:
+            c, m = self._locked_message(s, p["message_id"])
             if m.status == "queued":
-                c = s.get(Contact, m.contact_id)
-                self._alert(s, f"Email to {c.email} has been queued for over a business day.")
+                self._send_unknown(s, c, m, "queued for over a business day")
 
     # ------------------------------------------------------------------ provider events
 
@@ -716,7 +744,8 @@ class Workflow:
 
     def _hold(self, s: Session, c: Contact, reason: str, text: str) -> None:
         self._cancel_timers(s, c.id)
-        self._fire(s, c, Event.REPLY_UNCLEAR, reason=reason)
+        if c.state is not State.CONVERSING:  # in a conversation the card alone asks the person
+            self._fire(s, c, Event.REPLY_UNCLEAR, reason=reason)
         if c.state not in TERMINAL_STATES:
             self._decision(s, c, reason, text)
 
@@ -1120,7 +1149,8 @@ class Workflow:
             elif choice in ("sent", "not_sent"):
                 self._resolve_unknown(s, c, choice == "sent")
             elif choice == "interested":
-                self._fire(s, c, Event.HUMAN_ENGAGE)
+                if c.state is State.HUMAN_HOLD:
+                    self._fire(s, c, Event.HUMAN_ENGAGE)
                 last_in = s.scalar(
                     select(func.max(Message.id)).where(Message.contact_id == c.id, Message.direction == "in")
                 )
@@ -1164,6 +1194,16 @@ class Workflow:
                 raise ValueError(f"unknown choice {choice}")
 
     def _continue(self, s: Session, c: Contact) -> None:
+        if c.state is State.CONVERSING:  # carry on the conversation: the quiet timer is the next step
+            anchor = s.scalar(select(func.max(Message.id)).where(Message.contact_id == c.id)) or 0
+            self._job(
+                s,
+                "quiet",
+                run_at=add_business_days(self.now(), 2, self.settings),
+                contact_id=c.id,
+                anchor=anchor,
+            )
+            return
         if c.state is not State.HUMAN_HOLD:
             return
         if self._fire(s, c, Event.HUMAN_CONTINUE) is State.READY:
@@ -1191,6 +1231,14 @@ class Workflow:
             self._continue(s, c)
         elif not was_sent:
             self._job(s, "reply_draft", contact_id=c.id, answers=m.answers_message_id, kind="answer")
+        elif c.state is State.CONVERSING:
+            self._job(
+                s,
+                "quiet",
+                run_at=add_business_days(self.now(), 2, self.settings),
+                contact_id=c.id,
+                anchor=m.id,
+            )
 
     def _h_decision_card(self, p: dict) -> None:
         with self.sf() as s:
@@ -1275,6 +1323,11 @@ class Workflow:
                     continue
                 job.run_at = slot + timedelta(minutes=3 * spread)
                 spread += 1
+            # Mail recalled at the provider has no resume call yet: a person says whether it went out.
+            for mid in s.scalars(select(Message.id).where(Message.status == "queued")).all():
+                c, m = self._locked_message(s, mid)
+                if m.status == "queued":
+                    self._send_unknown(s, c, m, "recalled when sending was paused")
             self._alert(s, f"Sending resumed by {by}.")
 
     # ------------------------------------------------------------------ outside actions, one job each
@@ -1349,12 +1402,13 @@ class Workflow:
                     select(
                         exists().where(
                             Job.status.in_(("pending", "running")),
+                            Job.kind.in_(ADVANCING_KINDS),
                             Job.payload["contact_id"].as_string() == str(c.id),
                         )
                     )
                 )
-                has_message = s.scalar(
-                    select(exists().where(Message.contact_id == c.id, Message.status.in_(LIVE_OUT)))
+                has_message = s.scalar(  # an open approval
+                    select(exists().where(Message.contact_id == c.id, Message.status == "draft"))
                 )
                 if not (has_job or has_message):
                     out.append(c.id)
