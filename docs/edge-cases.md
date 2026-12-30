@@ -161,6 +161,9 @@ How this system can break and what it must do instead. From a stress test of all
 | 128 | Someone outside our Slack workspace signs in to ALF's MCP server | Refused at sign-in; no token | MCP v1 |
 | 129 | A rep tries to resume sending through Claude | Only admins may resume, the same as `/bdr resume` | MCP v1 |
 | 130 | A sign-in code or refresh token is used twice | The second use fails; refresh tokens rotate | MCP v1 |
+| 132 | A team post job is retried after a Slack error | Posted once: recorded before posting, removed again if the post fails | Slack log |
+| 133 | ALF goes live where HubSpot already posts each deal to the team channel | ALF never posts a second; it only sets the deal fields | Slack log |
+| 134 | The worker restarts and a log job runs again | One line per event (deduped per email, reply and booking) | Slack log |
 | 131 | A note names more than one person or company | Not saved; ALF asks which one | MCP v1 |
 
 ## Accepted for now

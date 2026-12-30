@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     slack_bot_token: SecretStr = SecretStr("")
     slack_signing_secret: SecretStr = SecretStr("")
     slack_channel_id: str = ""
+    team_slack_channel_id: str = ""  # one post per deal ALF makes; empty means off; never posts in live mode
     approver_slack_ids: str = ""
     admin_slack_ids: str = ""
     calls_per_day: int = 50

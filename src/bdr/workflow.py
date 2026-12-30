@@ -15,13 +15,13 @@ import uuid
 from collections.abc import Callable
 from datetime import UTC, date, datetime, time, timedelta
 
-from sqlalchemy import exists, func, or_, select, update
+from sqlalchemy import delete, exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from bdr.adapters.calendar import Calendar, CalendarRefused, SlotTaken, event_id, is_free
-from bdr.adapters.chat import Chat
+from bdr.adapters.chat import Chat, team_post_blocks
 from bdr.adapters.crm import Crm
 from bdr.adapters.mailer import InboundEmail, Mailer, MailEvent, MailRejected
 from bdr.agents.llm import DraftFailed, ModelCapReached
@@ -183,6 +183,8 @@ class Workflow:
             "decision_reminder": self._h_decision_reminder,
             "booking_reminder": self._h_booking_reminder,
             "alert": lambda p: self.chat.post_alert(p["text"]),
+            "chat_log": lambda p: self.chat.post_log(p["line"], p.get("details", "")),
+            "team_post": self._h_team_post,
             "decision_card": self._h_decision_card,
             "booking_card": self._h_booking_card,
             "call_card": self._h_call_card,
@@ -222,6 +224,13 @@ class Workflow:
 
     def _alert(self, s: Session, text: str, dedupe: str | None = None) -> None:
         self._job(s, "alert", dedupe=dedupe, text=text)
+
+    def _log(self, s: Session, c: Contact, emoji: str, verb: str, dedupe: str, details: str = "") -> None:
+        """One line in ALF's channel naming the person and company (`✉️ Emailed Mike Tran, Ridgeline`)."""
+        who = " ".join(x for x in (c.first_name, c.last_name) if x) or c.email
+        co = s.get(Company, c.company_id)
+        line = f"{emoji} {verb} {who}, {co.name}" if co else f"{emoji} {verb} {who}"
+        self._job(s, "chat_log", dedupe=f"chat_log:{dedupe}", line=line, details=details)
 
     def _fire(self, s: Session, c: Contact, event: Event, reason: str | None = None) -> State:
         t = transition(c.state, event, c.step, c.max_step)
@@ -1009,6 +1018,8 @@ class Workflow:
             m.thread_ref = event.thread_ref or m.thread_ref
             m.rfc822_id = event.rfc822_id or m.rfc822_id
             self._job(s, "crm_log_email", dedupe=f"log:{m.id}", contact_id=c.id, message_id=m.id)
+            what = f"email {m.step}" if m.answers_message_id is None else "our reply"
+            self._log(s, c, "✉️", "Emailed", f"sent:{m.id}", details=f"{what}: {m.subject or ''}")
             if m.answers_message_id is None:
                 c.step = max(c.step, m.step or 0)
                 if self._fire(s, c, Event.SENT) is State.WAITING:
@@ -1139,6 +1150,7 @@ class Workflow:
         cat = r.category
         if cat == "auto_reply":
             return
+        self._log(s, c, "💬", "Reply from", f"read:{m.id}", details=f"Read as {cat.replace('_', ' ')}.")
         if cat != "unsubscribe" and (unknown_sender or r.confidence < CONFIDENCE_FLOOR):
             cat = "unclear"
         if cat == "soft_no" and c.soft_nos >= 1:
@@ -1502,6 +1514,9 @@ class Workflow:
         self._close_calls(s, c, "booked")
         if starts_at:
             c.open_decision = None
+            how = f"by <@{by}>" if by and by != "auto" else "by ALF"
+            details = f"For {format_slot(starts_at)}, {how}."
+            self._log(s, c, "📅", "Booked", f"booked:{c.id}:{c.sequence_no}", details=details)
             if self.calendar is not None and not on_calendar:  # the invite first, then the deal
                 self._job(
                     s,
@@ -1686,10 +1701,6 @@ class Workflow:
             self._booked(s, c, Event.MEETING_BOOKED, starts_at, by=p.get("by", ""), on_calendar=True)
             m.status = "approved"  # the booking ends the sequence; this reply still goes, and only it
             self._job(s, "send", dedupe=f"send:book:{m.id}", contact_id=c.id, message_id=m.id, booked=True)
-            who = " ".join(x for x in (c.first_name, c.last_name) if x)
-            self._alert(
-                s, f"📅 Booked {who} at {s.get(Company, c.company_id).name} for {format_slot(starts_at)}."
-            )
 
     def _remember_event(self, s: Session, cid: int, seq: int, external: str) -> None:
         key = f"calendar:{cid}:{seq}"
@@ -2140,6 +2151,39 @@ class Workflow:
             s.add(ExternalRef(key=key, external_id=deal, created_at=self.now()))
             if credit is not None:
                 s.get(Company, co.id, with_for_update=True).bdr = credit.bdr  # their account from now on
+            # Live: the customer's HubSpot posts to its team channel when the deal is made. Never twice.
+            if self.settings.mode == "proof" and self.settings.team_slack_channel_id:
+                self._job(
+                    s,
+                    "team_post",
+                    dedupe=f"team_post:{key}",
+                    contact_id=c.id,
+                    deal_id=deal,
+                    bdr=credit.bdr if credit else "",
+                )
+
+    def _h_team_post(self, p: dict) -> None:
+        """One post per deal in the team channel, short layout: headline, BDR, AE, company, one button."""
+        key = f"team_post:{p['deal_id']}"
+        with self.sf() as s:
+            if s.scalar(select(exists().where(ExternalRef.key == key))):
+                return  # posted already; a retried job never posts twice
+            c = s.get(Contact, p["contact_id"])
+            co = s.get(Company, c.company_id)
+            who = " ".join(x for x in (c.first_name, c.last_name) if x) or c.email
+        profile = self.company
+        ae = profile.account_executive_name or profile.account_executive
+        url = f"https://app.hubspot.com/contacts/{profile.hubspot.portal_id}/record/0-3/{p['deal_id']}"
+        headline = f"🔔 Meeting booked: {who}, {co.name}"
+        blocks = team_post_blocks(headline, p["bdr"] or "none", ae, co.name, url)
+        with self.sf.begin() as s:  # recorded first, so a crash after posting can never post it twice
+            s.add(ExternalRef(key=key, external_id="posting", created_at=self.now()))
+        try:
+            self.chat.post_team(headline, blocks)
+        except Exception:
+            with self.sf.begin() as s:
+                s.execute(delete(ExternalRef).where(ExternalRef.key == key))
+            raise
 
     def _people_at(self, s: Session, company_id: int) -> list[tuple]:
         out = []

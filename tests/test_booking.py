@@ -205,7 +205,7 @@ def test_booking_on_auto_books_a_clear_free_time_with_no_click(session_factory):
     assert len(h.calendar.events) == 1 and len(h.crm.deals) == 1 and h.get(cid).state is State.BOOKED
     with h.sf() as s:
         assert "auto" in [a.decided_by for a in s.scalars(select(Approval))]
-    assert any("Booked" in t and "Dana" in t and "Northlake" in t for t in h.chat.alerts)
+    assert ("📅 Booked Dana, Northlake", "For Thursday, February 11 at 10:00 AM PT, by ALF.") in h.chat.logs
 
 
 def test_on_auto_a_doubtful_or_priced_meeting_still_goes_to_a_person(session_factory):

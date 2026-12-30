@@ -64,6 +64,7 @@ class CompanyProfile(BaseModel):
     # The calendar meetings are booked on. It must be a sending inbox: its Gmail sign-in also allows the
     # calendar. Choosing among several account executives is plan 4 (it needs John's rule).
     account_executive: str = ""
+    account_executive_name: str = ""  # shown on the team post; the address is used when empty
     meeting_minutes: int = 30
     meeting_title: str = "{company} | {us}"  # the calendar event title
     # BDRs who take credit for ALF's deals, in turn when nobody owns the account (locked 2026-12-30).

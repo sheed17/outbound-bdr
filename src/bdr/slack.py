@@ -76,6 +76,12 @@ def build_bolt_app(settings: Settings, session_factory: sessionmaker[Session], c
     for action_id in MESSAGE_BUTTONS + CONTACT_BUTTONS:
         bolt.action(action_id)(clicked(action_id))
 
+    @bolt.action(
+        "open_deal"
+    )  # a link button on the team post: the browser opens it; Slack still wants an ack
+    def on_open_deal(ack):
+        ack()
+
     @bolt.action("edit")
     def on_edit(ack, body, action):
         ack()
