@@ -469,7 +469,11 @@ class Workflow:
             trigger = self._latest_trigger(s, c.company_id)
             company_name = s.get(Company, c.company_id).name
             seen = [x for x in self._thread(s, c.id) if x.status in ("sent", "queued", "received")]
-        self.chat.post_approval(m, c, trigger, thread=seen, company_name=company_name)
+            call = self._open_call(s, c.id) if m.answers_message_id is not None else None
+        if call is not None:
+            self.chat.post_approval(m, c, trigger, thread=seen, company_name=company_name, call=call)
+        else:
+            self.chat.post_approval(m, c, trigger, thread=seen, company_name=company_name)
 
     def _h_nudge_draft(self, p: dict) -> None:
         with self.sf() as s:
@@ -1271,6 +1275,9 @@ class Workflow:
             draft = self.writer.write_reply(c, unanswered, r, self.company, kind, offer)
         except DraftFailed as e:
             self._draft_failed(cid, State.CONVERSING, e, "a reply")
+            with self.sf.begin() as s:  # no reply card, so the call task gets its own card
+                if (t := self._open_call(s, cid)) is not None:
+                    self._job(s, "call_card", contact_id=cid, task_id=t.id, alone=True)
             return
         except ModelCapReached:
             self._cap_alert()
@@ -1378,7 +1385,7 @@ class Workflow:
         task = CallTask(
             contact_id=c.id,
             reason=reason,
-            brief=f"{reason.replace('_', ' ')}: {c.first_name} at company {c.company_id}",
+            brief=f"{reason.replace('_', ' ')}: {c.first_name} at {s.get(Company, c.company_id).name}",
             due_at=due_at,
             sequence_no=c.sequence_no,
             created_at=self.now(),
@@ -1814,9 +1821,31 @@ class Workflow:
             c, m = s.get(Contact, p["contact_id"]), s.get(Message, p["message_id"])
         self.crm.log_email(c, m)
 
+    def _open_call(self, s: Session, contact_id: int) -> CallTask | None:
+        return s.scalars(
+            select(CallTask).where(CallTask.contact_id == contact_id, CallTask.status == "open")
+        ).first()
+
+    def _reply_card_coming(self, s: Session, contact_id: int) -> bool:
+        """A reply card is drafted or on its way; it shows the call task in its Slack thread."""
+        drafting = select(Job.id).where(
+            Job.kind == "reply_draft",
+            Job.status.in_(("pending", "running")),
+            Job.payload["contact_id"].as_integer() == contact_id,
+        )
+        drafted = select(Message.id).where(
+            Message.contact_id == contact_id,
+            Message.direction == "out",
+            Message.answers_message_id.is_not(None),
+            Message.status == "draft",
+        )
+        return bool(s.scalar(select(exists(drafting))) or s.scalar(select(exists(drafted))))
+
     def _h_call_card(self, p: dict) -> None:
         with self.sf() as s:
             c, t = s.get(Contact, p["contact_id"]), s.get(CallTask, p["task_id"])
+            if t.reason == "interested_reply" and not p.get("alone") and self._reply_card_coming(s, c.id):
+                return  # shown under the reply card instead of as its own post
         self.chat.post_call_card(c, t.brief)
 
     def _h_booking_card(self, p: dict) -> None:

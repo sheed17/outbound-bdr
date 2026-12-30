@@ -71,6 +71,10 @@ How this system can break and what it must do instead. From a stress test of all
 | 105 | `demo-reset` runs while an email to a test contact is being sent | Refuses and asks to try again in a minute; nothing is deleted | P1 T10 |
 | 106 | A test address was suppressed by an earlier run's "stop" reply | `demo-reset` keeps the suppression; `demo-preflight` names the address and fails, so the next run uses a new one | P1 T10 |
 | 107 | `demo-reset` is run without thinking | It only lists what it would delete; `--yes` deletes, and only at `ALLOWED_RECIPIENTS` addresses, only in proof mode | P1 T10 |
+| 108 | A prospect proposes "Tuesday at 10am": a day and time, no date or time zone | The reader leaves `chosen_time` empty and gives `suggested_time` (next such day, PT unless they named a zone) only to prefill the picker; it is dropped if past or over 60 days out; a person sets the real time | Reply cards |
+| 109 | The reply draft for an interested reply fails | Its call task still gets its own call card, so the call isn't lost from Slack | Reply cards |
+| 110 | Someone books from the reply card before sending the answer | The booking is told in the card's thread; the card keeps its Send button | Reply cards |
+| 111 | A meeting reply asks for a phone number, treats the time as settled, or names a time with no time zone | The writer's code rules reject it and it is redrafted | Reply cards |
 | 99 | Two coworkers are contacted on the same day | Both get the company's inbox, never two different addresses | P1 T9 |
 | 100 | A send times out or Gmail answers 5xx | Search Sent by our Message-ID, then by recipient and subject; one match is sent, none or two go to a person | P1 T9 |
 | 98 | A Gmail refresh token stops working (password change, revoked, 6 months unused) | That inbox stops sending and polling and alerts; the other inbox carries on | P1 T9 |

@@ -16,7 +16,7 @@ from bdr.rules import copy_problems, with_footer
 
 PT = ZoneInfo("America/Los_Angeles")
 ATTEMPTS = 3  # the first try and 2 retries
-REPLY_PROMPT_VERSION = "reply@v1"
+REPLY_PROMPT_VERSION = "reply@v2"
 MAX_LINE_WORDS = 12  # the opening line must have fewer words than this
 
 
@@ -60,6 +60,10 @@ class ReplyText(BaseModel):
 # ------------------------------------------------------------------ checks shared by every model draft
 
 PROBLEM_TEXT = {
+    "asks_for_phone": "it asks for a phone number; meetings are booked by calendar invite, never by phone",
+    "time_settled": "it treats the meeting time as settled; a person books it and the invite confirms it",
+    "no_time_zone": "it names a time without a time zone; write it with PT and invite them to correct it",
+    "no_meeting_how": "it does not say how the meeting happens; name the meeting platform and the invite",
     "link": "it contains a link or web address",
     "pricing": "it mentions a price or cost figure; give no numbers about money",
     "em_dash": "it uses an em dash",
@@ -89,6 +93,35 @@ _MONTHS = re.compile(
 )
 _WORD = re.compile(r"[A-Za-z][A-Za-z'’&-]*")
 _PRONOUN_I = {"i", "i'm", "i'd", "i'll", "i've", "i’m", "i’d", "i’ll", "i’ve"}
+_ASKS_FOR_PHONE = re.compile(
+    r"\b(?:phone|best number|your number|number to reach|reach you at|call you at|cell)\b", re.I
+)
+_TIME_SETTLED = re.compile(
+    r"\blet'?s plan on (?:that|it)\b|\bsee you (?:then|on|tuesday|monday|wednesday|thursday|friday)\b"
+    r"|\b(?:we'?re|you'?re|it'?s|we are|you are|it is) (?:all )?(?:set|booked|confirmed|locked in)\b"
+    r"|\bconfirmed for\b|\blocked in\b",
+    re.I,
+)
+_CLOCK_TIME = re.compile(r"\b\d{1,2}(?::\d{2})?\s?(?:am|pm|a\.m\.|p\.m\.)(?!\w)", re.I)
+_OUR_ZONE = re.compile(r"\b(?:PT|PST|PDT|Pacific)\b")
+
+
+def meeting_problems(body: str, read, profile) -> list[str]:
+    """Rules for answering someone who wants to meet. A person books the meeting; the email never does."""
+    if read is None or read.category != "meeting":
+        return []
+    problems = []
+    if _ASKS_FOR_PHONE.search(body):
+        problems.append("asks_for_phone")
+    if _TIME_SETTLED.search(body):
+        problems.append("time_settled")
+    if _CLOCK_TIME.search(body) and not read.timezone and not _OUR_ZONE.search(body):
+        problems.append("no_time_zone")
+    if profile.meeting_platform and profile.meeting_platform.lower() not in body.lower():
+        problems.append("no_meeting_how")
+    return problems
+
+
 _DENIES_AUTOMATION = re.compile(
     r"\b(?:i'?m|i am|this is|we are|we're)\s+(?:a\s+|an\s+)?(?:real|actual|live)\s+(?:person|human|people)"
     r"|\bnot\s+(?:a\s+|an\s+)?(?:bot|robot|ai|automated|machine)\b"
@@ -232,8 +265,11 @@ A person on our team reads, edits and sends every reply; you only suggest the te
 What {company} can say about itself is in <product_facts>. State nothing else about the product.
 
 How to answer, by the kind of reply:
-- Meeting: confirm warmly. If <times> are given, offer exactly those two times, written exactly as \
-given. If they named an exact time, confirm that time instead.
+- Meeting: thank them warmly. Never ask for a phone number. {meeting_how}Never write as if the time \
+is settled ("let's plan on that", "see you then", "confirmed"): a person books it first, and the invite \
+confirms it. If they named a day or time, say it should work on our side. If they gave no time zone, \
+write the time with PT and invite them to say if they meant another time zone. If <times> are given, \
+offer exactly those two times, written exactly as given.
 - Question: answer every open question briefly from the product facts, then ask whether they also look \
 after any other offices, or offer a quick call.
 - Price or cost: give no number at all. Say a quick call is the best way to walk through options.
@@ -409,9 +445,23 @@ class ClaudeWriter:
         times = [format_slot(dt) for dt in offer] if offer else []
         facts = [*profile.product_facts, *times]
         source = "\n".join(
-            [*facts, *thread, contact.first_name, contact.last_name or "", profile.name, profile.sender_name]
+            [
+                *facts,
+                *thread,
+                contact.first_name,
+                contact.last_name or "",
+                profile.name,
+                profile.sender_name,
+                profile.meeting_platform,
+                "PT",
+            ]
         )
-        system = REPLY_SYSTEM.format(sender=profile.sender_name, company=profile.name)
+        how = (
+            f"Say it will be a {profile.meeting_platform} and a calendar invite with the link will follow. "
+            if profile.meeting_platform
+            else ""
+        )
+        system = REPLY_SYSTEM.format(sender=profile.sender_name, company=profile.name, meeting_how=how)
         about = [f"Kind of reply to write: {kind}"]
         if read is not None:
             about.append(f"Their reply was read as: {read.category}")
@@ -455,6 +505,7 @@ class ClaudeWriter:
                 problems.append("denies_automation")
             problems += copy_problems(with_footer(body, profile), cold=False, company=profile)
             problems += unsupported_details(body, source)
+            problems += meeting_problems(body, read, profile)
             if not problems:
                 return Draft(
                     subject=f"Re: {profile.name}",

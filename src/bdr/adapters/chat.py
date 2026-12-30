@@ -10,13 +10,16 @@ from typing import Protocol
 
 from bdr.clock import PT
 from bdr.company import load_company
-from bdr.rules import body_without_footer
+from bdr.rules import body_without_footer, new_text, strip_ours
 
 MAX_TEXT = 2900  # Slack allows 3000 characters per text block
 
 
 class Chat(Protocol):
-    def post_approval(self, message, contact, trigger, thread=(), company_name: str = "") -> None: ...
+    def post_approval(
+        self, message, contact, trigger, thread=(), company_name: str = "", call=None
+    ) -> None: ...  # a reply's card carries its call task in the Slack thread under it
+    def post_in_thread(self, channel: str, ts: str, text: str) -> None: ...
     def post_call_card(self, contact, brief: str) -> None: ...
     def post_booking_card(self, contact, starts_at, their_words: str) -> None: ...
     def post_decision_card(
@@ -36,9 +39,16 @@ class FakeChat:
         self.alerts: list[str] = []
         self.finished: list[tuple[str, str, str]] = []
         self.told: list[tuple[str, str]] = []
+        self.in_thread: list[tuple[str, str, str]] = []
+        self.calls_in_thread: list[int] = []
 
-    def post_approval(self, message, contact, trigger, thread=(), company_name="") -> None:
+    def post_approval(self, message, contact, trigger, thread=(), company_name="", call=None) -> None:
         self.approvals.append(message.id)
+        if call is not None:
+            self.calls_in_thread.append(call.id)
+
+    def post_in_thread(self, channel, ts, text) -> None:
+        self.in_thread.append((channel, ts, text))
 
     def post_call_card(self, contact, brief) -> None:
         self.call_cards.append((contact.email, brief))
@@ -129,19 +139,27 @@ def _who(contact, company_name: str = "") -> str:
 
 def _trigger_blocks(trigger) -> list[dict]:
     if trigger is None:
-        return [note("*Why now:* no trigger; the opener uses their role.")]
+        return [note("*Why we contacted them:* no trigger; the opener uses their role.")]
     out = [note("*Why we contacted them*"), plain(trigger.summary)]
     if url := _safe_url(trigger.source_url):
         out.append(note(f"<{url}|Source>"))
     return out
 
 
+def _why_line(trigger) -> dict:
+    """One line under the name: the reason we wrote, and its source."""
+    if trigger is None:
+        return note("*Why:* no trigger; the opener uses their role.")
+    source = f"  <{url}|Source>" if (url := _safe_url(trigger.source_url)) else ""
+    return note(f"*Why:* {esc(_cut(trigger.summary, 300))}{source}")
+
+
 def approval_blocks(message, contact, trigger, company_name: str = "") -> list[dict]:
+    sender = getattr(contact, "sender", None)
+    inbox = f" · from {esc(sender)}" if sender else ""
     return [
-        md(f"*Email {message.step} for* {_who(contact, company_name)} ({esc(contact.email)})"),
-        *_from_inbox(contact),
-        *_trigger_blocks(trigger),
-        note("*The full email*"),
+        md(f"*Email {message.step}* to {_who(contact, company_name)} ({esc(contact.email)}){inbox}"),
+        _why_line(trigger),
         plain(email_text(message)),
         actions(
             button("Approve", "approve", message.id, "primary"),
@@ -184,6 +202,12 @@ def _from_inbox(contact) -> list[dict]:
     return [note(f"Sends from *{esc(sender)}*")] if sender else []
 
 
+def _their_words(text: str, company=None) -> str:
+    """Only what they just wrote: quoted history and our own sign-off removed."""
+    words = new_text(text or "")
+    return (strip_ours(words, company) if company is not None else words) or (text or "").strip()
+
+
 def _thread_text(thread, company=None) -> str:
     lines = []
     for x in thread:
@@ -192,32 +216,87 @@ def _thread_text(thread, company=None) -> str:
                 f"Us{f', email {x.step}' if x.step else ''}: {body_without_footer(x.body or '', company)}"
             )
         else:
-            lines.append(f"Them: {x.body or ''}")
+            lines.append(f"Them: {_their_words(x.body, company)}")
     return "\n\n".join(lines)
 
 
-def reply_blocks(
-    message, contact, trigger, thread, owner: str, company_name: str = "", company=None
-) -> list[dict]:
-    theirs = [x for x in thread if x.id == message.answers_message_id]
-    earlier = [x for x in thread if x.id != message.answers_message_id]
-    their_text = theirs[0].body if theirs else ""
+KIND = {
+    "meeting": "🟢 Wants to meet",
+    "question": "🟡 Has a question",
+    "objection": "🟡 Has a concern",
+    "referral": "🔵 Pointed us to someone else",
+    "check_back": "🔵 Asked us to check back later",
+    "soft_no": "🟠 Not now",
+    "firm_no": "🔴 Not interested",
+    "wrong_person": "⚪ Not the right person",
+    "out_of_office": "⚪ Out of office",
+    "sensitive": "🔴 Needs care",
+    "auto_reply": "⚪ Automatic reply",
+    "unsubscribe": "🔴 Asked to stop",
+    "unclear": "⚪ Not clear",
+}
+
+
+def _read_of(theirs) -> dict:
+    return (getattr(theirs, "read", None) or {}) if theirs is not None else {}
+
+
+def _kind_line(read: dict) -> str:
+    kind = KIND.get(read.get("category") or "", "⚪ Replied")
+    extra = read.get("time_constraints") if read.get("category") == "meeting" else None
+    if read.get("category") == "check_back" and read.get("resume_on"):
+        extra = f"from {read['resume_on']}"
+    return f"{kind} · {esc(extra)}" if extra else kind
+
+
+def _picker_value(contact, read: dict) -> str:
+    """The contact, plus the time to prefill when we could work one out from what they said."""
+    when = read.get("chosen_time") or read.get("suggested_time")
+    if not when:
+        return str(contact.id)
+    try:
+        stamp = int(datetime.fromisoformat(str(when)).timestamp())
+    except ValueError:
+        return str(contact.id)
+    return f"{contact.id}|{stamp}"
+
+
+def reply_blocks(message, contact, thread, company_name: str = "", company=None) -> list[dict]:
+    """One card: who, what kind of reply, their new words, our suggested answer, buttons."""
+    theirs = next((x for x in thread if x.id == message.answers_message_id), None)
+    read = _read_of(theirs)
+    name = esc(" ".join(x for x in (contact.first_name, contact.last_name) if x))
+    role = ", ".join(esc(x) for x in (contact.title, company_name) if x)
+    head = f"*{name}* · {role} ({esc(contact.email)})" if role else f"*{name}* ({esc(contact.email)})"
+    buttons = [
+        button("Send", "approve", message.id, "primary"),
+        button("Edit", "edit", message.id),
+    ]
+    if read.get("category") == "meeting":
+        buttons.append(button("Set the time", "booking_time", _picker_value(contact, read)))
+    buttons += [
+        button("I'll handle it", "handle_myself", message.id),
+        button("Stop", "stop_contact", contact.id, "danger"),
+    ]
     return [
-        md(f"<@{owner}> {_who(contact, company_name)} ({esc(contact.email)}) replied. You own this reply."),
-        note("*Their message*"),
-        plain(their_text),
-        note("*The thread so far*"),
-        plain(_cut(_thread_text(earlier, company), 1500) or "Nothing earlier."),
-        *_trigger_blocks(trigger),
+        md(head),
+        md(_kind_line(read)),
+        plain(f"\u201c{_their_words(theirs.body if theirs else '', company)}\u201d"),
         note("*Suggested answer*"),
+        plain(message.body or ""),
+        actions(*buttons),
+    ]
+
+
+def reply_thread_blocks(message, contact, trigger, thread, owner: str, company=None) -> list[dict]:
+    """Under the reply card: who owns it, the inbox, why we wrote, and every email so far."""
+    earlier = [x for x in thread if x.id != message.answers_message_id]
+    return [
+        md(f"<@{owner}> you own this reply."),
         *_from_inbox(contact),
-        plain(email_text(message)),
-        actions(
-            button("Send", "approve", message.id, "primary"),
-            button("Edit", "edit", message.id),
-            button("I'll handle it", "handle_myself", message.id),
-            button("Stop", "stop_contact", contact.id, "danger"),
-        ),
+        *_trigger_blocks(trigger),
+        note("*The emails so far*"),
+        plain(_cut(_thread_text(earlier, company), 2500) or "Nothing earlier."),
     ]
 
 
@@ -253,19 +332,31 @@ class SlackChat:
         self.channel = settings.slack_channel_id
         self.company = load_company(settings.company)
 
-    def _post(self, text: str, blocks: list[dict] | None = None) -> None:
-        self.client.chat_postMessage(channel=self.channel, text=_cut(text, 300), blocks=blocks)
+    def _post(self, text: str, blocks: list[dict] | None = None, thread_ts: str | None = None):
+        extra = {"thread_ts": thread_ts} if thread_ts else {}
+        return self.client.chat_postMessage(
+            channel=self.channel, text=_cut(text, 300), blocks=blocks, **extra
+        )
 
-    def post_approval(self, message, contact, trigger, thread=(), company_name="") -> None:
-        if message.answers_message_id is not None:
-            owner = self.settings.reply_owner_slack_id
-            blocks = reply_blocks(message, contact, trigger, thread, owner, company_name, self.company)
-            self._post(f"{contact.email} replied", blocks)
-        else:
+    def post_approval(self, message, contact, trigger, thread=(), company_name="", call=None) -> None:
+        if message.answers_message_id is None:
             self._post(
                 f"Email {message.step} for {contact.email} needs approval",
                 approval_blocks(message, contact, trigger, company_name),
             )
+            return
+        owner = self.settings.reply_owner_slack_id
+        card = self._post(
+            f"{contact.email} replied", reply_blocks(message, contact, thread, company_name, self.company)
+        )
+        ts = card["ts"]
+        more = reply_thread_blocks(message, contact, trigger, thread, owner, self.company)
+        self._post("The thread so far", more, thread_ts=ts)
+        if call is not None:
+            self._post(f"Call {contact.email}", call_blocks(contact, call.brief), thread_ts=ts)
+
+    def post_in_thread(self, channel, ts, text) -> None:
+        self.client.chat_postMessage(channel=channel, thread_ts=ts, text=_cut(text, 300), blocks=[md(text)])
 
     def post_call_card(self, contact, brief) -> None:
         self._post(f"Call {contact.email}", call_blocks(contact, brief))
