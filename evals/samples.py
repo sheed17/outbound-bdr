@@ -13,7 +13,7 @@ from bdr.agents.templates import load_templates
 from bdr.agents.writer import ClaudeWriter
 from bdr.company import load_company
 from bdr.config import get_settings
-from bdr.rules import MAX_COLD_WORDS, _body_before_footer, copy_problems, with_footer
+from bdr.rules import MAX_COLD_WORDS, body_without_footer, copy_problems, layout, with_footer
 from bdr.workflow import Workflow
 
 
@@ -71,9 +71,9 @@ def main() -> None:
         done[s["id"]] = d
         line = Workflow.opening(d.body)
         openings.append(line)
-        full = with_footer(d.body, profile)
-        words = len(_body_before_footer(full).split())
-        problems = copy_problems(full)
+        full = with_footer(layout(d.body), profile)  # as the workflow stores it
+        words = len(body_without_footer(full, profile).split())
+        problems = copy_problems(full, company=profile)
         print(f"#{s['id'] - 100:<2} {s['company']} ({s['kind'] or 'no trigger'}), {d.template}, "
               f"{len(line.split())} words in line, {words}/{MAX_COLD_WORDS} in email"
               f"{', COPY PROBLEMS ' + str(problems) if problems else ''}")  # fmt: skip

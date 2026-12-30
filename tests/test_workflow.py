@@ -255,7 +255,7 @@ def test_edited_body_is_sent_and_original_kept(wf):
         cid, edited_body="Hey Dana,\n\nCongrats on the new Howard St. office.\n\nOpen to a quick chat?"
     )
     sent = wf.mailer.sends[0]["body"]
-    assert "Congrats on the new Howard St. office." in sent and sent.endswith(wf.wf.company.postal_address)
+    assert "Congrats on the new Howard St. office." in sent and sent.endswith(wf.wf.company.signoff.line())
     with wf.sf() as s:
         (approval,) = s.scalars(select(Approval)).all()
     assert approval.original_body == original and approval.decided_by == "U1"

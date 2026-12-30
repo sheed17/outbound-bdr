@@ -1,11 +1,13 @@
 """Chat: approvals, reply cards, call cards, decisions and alerts.
 
-Text from outside (emails, replies, web pages) goes into Slack as plain_text, so it can never ping
-anyone, format itself or hide a link. Only our own labels use mrkdwn."""
+Text from outside (emails, replies, web pages) goes into Slack as rich_text `text` elements: shown
+exactly as written, line breaks kept, never parsed for mentions, links or formatting. Only our own
+labels use mrkdwn."""
 
 import re
 from typing import Protocol
 
+from bdr.company import load_company
 from bdr.rules import body_without_footer
 
 MAX_TEXT = 2900  # Slack allows 3000 characters per text block
@@ -73,9 +75,14 @@ def _entities(text: str) -> str:
 
 
 def plain(text: str) -> dict:
-    """Outside text: plain_text with Slack's control characters escaped, so it shows exactly as written."""
-    body = _cut(_entities(text)) or " "
-    return {"type": "section", "text": {"type": "plain_text", "text": body, "emoji": False}}
+    """Outside text, literally: a rich_text block keeps every line break and parses nothing."""
+    literal = {"type": "text", "text": _cut(text) or " "}
+    return {"type": "rich_text", "elements": [{"type": "rich_text_section", "elements": [literal]}]}
+
+
+def email_text(message) -> str:
+    """The email as the prospect sees it: the subject on its own line, then the body."""
+    return f"Subject: {message.subject or ''}\n\n{message.body or ''}"
 
 
 def md(text: str) -> dict:
@@ -132,7 +139,7 @@ def approval_blocks(message, contact, trigger, company_name: str = "") -> list[d
         md(f"*Email {message.step} for* {_who(contact, company_name)} ({esc(contact.email)})"),
         *_trigger_blocks(trigger),
         note("*The full email*"),
-        plain(f"Subject: {message.subject}\n\n{message.body}"),
+        plain(email_text(message)),
         actions(
             button("Approve", "approve", message.id, "primary"),
             button("Edit", "edit", message.id),
@@ -141,17 +148,21 @@ def approval_blocks(message, contact, trigger, company_name: str = "") -> list[d
     ]
 
 
-def _thread_text(thread) -> str:
+def _thread_text(thread, company=None) -> str:
     lines = []
     for x in thread:
         if x.direction == "out":
-            lines.append(f"Us{f', email {x.step}' if x.step else ''}: {body_without_footer(x.body or '')}")
+            lines.append(
+                f"Us{f', email {x.step}' if x.step else ''}: {body_without_footer(x.body or '', company)}"
+            )
         else:
             lines.append(f"Them: {x.body or ''}")
     return "\n\n".join(lines)
 
 
-def reply_blocks(message, contact, trigger, thread, owner: str, company_name: str = "") -> list[dict]:
+def reply_blocks(
+    message, contact, trigger, thread, owner: str, company_name: str = "", company=None
+) -> list[dict]:
     theirs = [x for x in thread if x.id == message.answers_message_id]
     earlier = [x for x in thread if x.id != message.answers_message_id]
     their_text = theirs[0].body if theirs else ""
@@ -160,10 +171,10 @@ def reply_blocks(message, contact, trigger, thread, owner: str, company_name: st
         note("*Their message*"),
         plain(their_text),
         note("*The thread so far*"),
-        plain(_cut(_thread_text(earlier), 1500) or "Nothing earlier."),
+        plain(_cut(_thread_text(earlier, company), 1500) or "Nothing earlier."),
         *_trigger_blocks(trigger),
         note("*Suggested answer*"),
-        plain(f"Subject: {message.subject}\n\n{message.body}"),
+        plain(email_text(message)),
         actions(
             button("Send", "approve", message.id, "primary"),
             button("Edit", "edit", message.id),
@@ -203,6 +214,7 @@ class SlackChat:
     def __init__(self, client, settings):
         self.client, self.settings = client, settings
         self.channel = settings.slack_channel_id
+        self.company = load_company(settings.company)
 
     def _post(self, text: str, blocks: list[dict] | None = None) -> None:
         self.client.chat_postMessage(channel=self.channel, text=_cut(text, 300), blocks=blocks)
@@ -210,7 +222,7 @@ class SlackChat:
     def post_approval(self, message, contact, trigger, thread=(), company_name="") -> None:
         if message.answers_message_id is not None:
             owner = self.settings.reply_owner_slack_id
-            blocks = reply_blocks(message, contact, trigger, thread, owner, company_name)
+            blocks = reply_blocks(message, contact, trigger, thread, owner, company_name, self.company)
             self._post(f"{contact.email} replied", blocks)
         else:
             self._post(

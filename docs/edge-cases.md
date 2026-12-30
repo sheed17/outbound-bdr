@@ -59,6 +59,7 @@ How this system can break and what it must do instead. From a stress test of all
 | 89 | Slack fails while posting a card | The card job retries until it posts | P1 T7 |
 | 91 | A HubSpot token from the wrong account reaches the proof | Refuse to start unless it is a developer test account, matches HUBSPOT_PORTAL_ID and is not protected | P1 T8 |
 | 92 | HubSpot times out after creating a task, deal or meeting | The retry finds it by `bdr_ref` and makes no second one | P1 T8 |
+| 93 | Live mode with no legal footer set | Refuse to send (`footer_required`); proof mode sends with an empty footer | Email format |
 | 90 | The worker is down when someone types `/bdr pause` | The web sets the pause flag itself, so sending stops at once | P1 T7 |
 
 ## Calls and meetings

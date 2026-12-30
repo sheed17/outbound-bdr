@@ -60,21 +60,52 @@ _PRICING = re.compile(
 _EMOJI = re.compile("[\U0001f000-\U0001faff☀-➿⬀-⯿️]")
 
 
-def _body_before_footer(body: str) -> str:
-    """Text the prospect reads before the sign-off. The sign-off line sits just above OPT_OUT_LINE."""
-    if OPT_OUT_LINE not in body:
-        return body
-    lines = body.split(OPT_OUT_LINE, 1)[0].rstrip("\n").split("\n")
-    return "\n".join(lines[:-1])
+def ending(company: CompanyProfile) -> str:
+    """What code adds under every email: the sign-off line, then the company's footer if it has one."""
+    footer = company.footer.strip()
+    return company.signoff.line() + (f"\n\n{footer}" if footer else "")
 
 
-def body_without_footer(body: str) -> str:
-    """The part of an email a person may edit. The footer is added again on approval."""
-    return _body_before_footer(body).rstrip()
+def body_without_footer(body: str, company: CompanyProfile | None = None) -> str:
+    """The part of an email the prospect reads before our sign-off, and the part a person may edit.
+    Also strips the footer of emails stored before the sign-off became a setting."""
+    text = (body or "").rstrip()
+    if company is not None:
+        end = ending(company)
+        if text.endswith(end):
+            return text[: -len(end)].rstrip()
+        lines = text.split("\n")
+        if lines and lines[-1].strip() == company.signoff.line():
+            return "\n".join(lines[:-1]).rstrip()
+    if OPT_OUT_LINE in text:  # the old footer: sign-off line, opt-out line, address
+        lines = text.split(OPT_OUT_LINE, 1)[0].rstrip("\n").split("\n")
+        return "\n".join(lines[:-1]).rstrip()
+    return text
 
 
-def copy_problems(body: str, cold: bool = True) -> list[str]:
-    text = _body_before_footer(body)
+_GREETING = re.compile(r"^((?:hey|hi|hello)\s+[^,\n]{1,40},)[ \t]+(\S.*)$", re.I)
+_LAST_QUESTION = re.compile(r"(?<=[.!])\s+(?=[^.!?\n]+\?$)")
+
+
+def layout(body: str) -> str:
+    """Greeting, blank line, body, blank line, the closing question on its own line. Moves lines only;
+    the words stay as written (a sentence moved off the greeting line gets a capital letter)."""
+    text = (body or "").strip()
+    first, _, rest = text.partition("\n")
+    if m := _GREETING.match(first):
+        tail = m.group(2)
+        text = f"{m.group(1)}\n\n{tail[0].upper()}{tail[1:]}" + (f"\n{rest}" if rest else "")
+    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
+    if len(paragraphs) > 1 and paragraphs[-1].endswith("?"):
+        parts = _LAST_QUESTION.split(paragraphs[-1], maxsplit=1)
+        if len(parts) == 2:
+            paragraphs[-1:] = [parts[0].strip(), parts[1].strip()]
+    return "\n\n".join(paragraphs)
+
+
+def copy_problems(body: str, cold: bool = True, company: CompanyProfile | None = None) -> list[str]:
+    """Checks only what the prospect reads before our sign-off."""
+    text = body_without_footer(body, company)
     low = text.lower()
     problems = []
     if _LINK.search(text):
@@ -92,13 +123,9 @@ def copy_problems(body: str, cold: bool = True) -> list[str]:
     return problems
 
 
-def _footer(company: CompanyProfile) -> str:
-    return f"{company.sender_name}, {company.name}\n{OPT_OUT_LINE}\n{company.postal_address}"
-
-
 def with_footer(body: str, company: CompanyProfile) -> str:
-    """Adds the sign-off, opt-out line and postal address. Safe to call again after a human edit."""
-    return f"{_body_before_footer(body).rstrip()}\n\n{_footer(company)}"
+    """Adds the sign-off and the company's footer. Safe to call again after a human edit."""
+    return f"{body_without_footer(body, company)}\n\n{ending(company)}"
 
 
 _QUOTE_HEADERS = re.compile(
@@ -124,11 +151,12 @@ def new_text(raw: str) -> str:
 
 
 def strip_ours(text: str, company: CompanyProfile) -> str:
-    """Removes our own sign-off, opt-out line and address, so our words never count as theirs."""
+    """Removes our own sign-off and footer lines, so our words never count as theirs."""
     ours = {
-        f"{company.sender_name}, {company.name}".lower(),
+        company.signoff.line().lower(),
+        f"{company.sender_name}, {company.name}".lower(),  # the sign-off of older emails
         OPT_OUT_LINE.lower(),
-        company.postal_address.lower(),
+        *(ln.strip().lower() for ln in company.footer.splitlines() if ln.strip()),
     }
     lines = [ln for ln in text.splitlines() if ln.strip().lstrip("> ").lower() not in ours]
     return "\n".join(lines).strip()
@@ -204,7 +232,9 @@ def send_blockers(
         out.append("superseded")
 
     body = message.body or ""
-    if not body.rstrip().endswith(_footer(company)):
+    if not body.rstrip().endswith(ending(company)):
         out.append("footer_missing")
-    out.extend(copy_problems(body, cold=message.answers_message_id is None))
+    if settings.mode == "live" and not company.footer.strip():
+        out.append("footer_required")  # live mail always carries the legal footer
+    out.extend(copy_problems(body, cold=message.answers_message_id is None, company=company))
     return out

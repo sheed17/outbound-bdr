@@ -21,6 +21,18 @@ class HubSpotIds(BaseModel):
     deal_source: str = "BDR"
 
 
+class SignOff(BaseModel):
+    name: str
+    title: str = ""
+    phone: str = ""
+    company: str
+
+    def line(self) -> str:
+        """ "Name, Title | Phone | Company", skipping anything empty."""
+        who = f"{self.name}, {self.title}" if self.title else self.name
+        return " | ".join(x for x in (who, self.phone, self.company) if x)
+
+
 class CompanyProfile(BaseModel):
     name: str
     slug: str
@@ -29,7 +41,10 @@ class CompanyProfile(BaseModel):
     product_facts: list[str]
     sender_name: str
     sender_domains: list[str]
-    postal_address: str
+    signoff: SignOff
+    footer: str = (
+        ""  # legal footer under the sign-off (opt-out line, address); live mode refuses to send without it
+    )
     quiet_days: list[str] = []
     do_not_pitch: list[str] = []
     outsourced_employers: list[str] = []

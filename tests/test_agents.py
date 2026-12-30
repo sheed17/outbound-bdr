@@ -580,3 +580,35 @@ def test_colleague_opener_match_ignores_case_and_punctuation():
     )
     d = first(llm, avoid=[taken])
     assert "same_opening" in llm.calls[1]["user"] and "Heard Northlake" in d.body
+
+
+def test_every_approved_template_is_laid_out_without_changing_its_words():
+    import re
+
+    from bdr.agents.templates import load_templates
+    from bdr.company import load_company
+    from bdr.rules import layout, with_footer
+
+    profile = load_company("demo")
+    values = dict(
+        first_name="Dana",
+        prospect_company="Northlake",
+        company_name=profile.name,
+        pitch=profile.pitch,
+        phase_3_pitch=profile.phase_3_pitch,
+        trigger_line="Congrats on the new office.",
+    )
+    templates = load_templates("demo").templates
+    assert len(templates) == 12  # the approved set: John 1a, 1c, 2a, 3a, 4a and Henry's seven
+    for t in templates:
+        raw = t.body.format(**values)
+        email = with_footer(layout(raw), profile)
+        paragraphs = email.split("\n\n")
+        assert re.fullmatch(r"(Hey|Hi) Dana,", paragraphs[0]), t.id  # greeting alone, then a blank line
+        assert paragraphs[-1] == "Rasheed Samady, BDR | Deskpour", t.id  # blank line, then the sign-off
+        body = paragraphs[1:-1]
+        if raw.rstrip().endswith("?"):
+            assert body[-1].endswith("?") and not re.search(r"[.!?]\s", body[-1]), t.id  # the question alone
+        assert [w.lower() for w in raw.split()] == [
+            w.lower() for w in "\n\n".join(paragraphs[:-1]).split()
+        ], t.id

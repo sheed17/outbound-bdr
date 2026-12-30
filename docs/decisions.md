@@ -51,6 +51,9 @@
 - 2026-12-29: HubSpot 429s and 5xx are retried after 1, 2, 4 and 8 seconds, then raised as a service outage (the job waits 30 minutes). HubSpot documents no Retry-After header.
 - 2026-12-29: The Deskpour Proof test account (portal 248585668) has one owner, so it stands in for both the BDR and the AE owner. Custom fields on tasks and meetings work there; meetings keep them in the `meeting` group, tasks in `taskinformation`. No separate task, email or meeting scopes were needed.
 - 2026-12-30: HubSpot stores `closedate` as a datetime and shows it in the account's time zone (the test account is US/Eastern), so midnight UTC showed the day before. Close dates are now sent as noon on the intended day in the account's time zone, read from the account at startup. Task due times and meeting times are exact moments and were already right. The test deal's close date was corrected to Dec 31.
+- 2026-12-30: The sign-off and footer are company settings (`signoff`: name, title, phone, company; `footer`). Deskpour signs "Rasheed Samady, BDR | Deskpour" with no phone and an empty footer, so proof emails carry no opt-out line or postal address. Live mode refuses to send while the footer is empty (`footer_required`). Reply handling is unchanged: "stop", "unsubscribe" and our old opt-out wording still suppress. Emails stored with the old footer still strip cleanly.
+- 2026-12-30: Code lays out every drafted email: greeting alone, blank line, body, blank line, the closing question alone, blank line, sign-off. It only moves lines; a sentence moved off the greeting line gets a capital letter. Templates and their approval hashes are untouched. Human edits are sent as written.
+- 2026-12-30: Slack shows outside text (emails, replies, briefs, alerts) as rich_text, which keeps line breaks and parses no mentions or links. The plain_text sections showed the email as one block.
 
 ## For later (logged 2026-12-29, not built)
 

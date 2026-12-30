@@ -21,6 +21,7 @@ from bdr.states import State
 from bdr.web import app
 
 SECRET = "test-signing-secret"
+SIGNOFF = "Rasheed Samady, BDR | Deskpour"
 APPROVER, OWNER, ADMIN, STRANGER = "UAPP", "UOWN", "UADM", "USTRANGER"
 
 
@@ -248,9 +249,9 @@ def test_edit_opens_a_window_holding_the_draft_with_a_read_only_footer(sh):
     assert opened["trigger_id"] == "trig-1"
     (field,) = [b for b in view["blocks"] if b["type"] == "input"]
     editable = field["element"]["initial_value"]
-    assert 'Reply "stop"' not in editable and editable.strip() in m.body
+    assert SIGNOFF not in editable and editable.strip() in m.body
     footer = json.dumps([b for b in view["blocks"] if b["type"] == "context"])
-    assert 'Reply \\"stop\\"' in footer
+    assert SIGNOFF in footer
 
 
 def test_edit_with_a_copy_problem_names_it_and_sends_nothing(sh):
@@ -269,7 +270,7 @@ def test_edit_is_sent_with_the_footer_and_the_original_kept(sh):
     assert r.status_code == 200 and not r.content.strip(b"{}")
     sh.run()
     (sent,) = sh.mailer.sends
-    assert "Congrats on the new space." in sent["body"] and 'Reply "stop"' in sent["body"]
+    assert "Congrats on the new space." in sent["body"] and sent["body"].endswith(SIGNOFF)
     assert any(f"Approved with edits by <@{APPROVER}>" in u for u in sh.updates())
 
 
@@ -304,10 +305,33 @@ def test_reply_card_tags_the_owner_and_shows_everything(sh):
         assert f'"action_id": "{action}"' in card
 
 
+def _texts(blocks, kind):
+    """Every string Slack would parse as `kind` (mrkdwn) or show literally (rich_text `text`)."""
+    out = []
+    for b in blocks:
+        if kind == "mrkdwn":
+            for t in [b.get("text"), *b.get("elements", [])]:
+                if isinstance(t, dict) and t.get("type") == "mrkdwn":
+                    out.append(t["text"])
+        elif b["type"] == "rich_text":
+            out += [e["text"] for s in b["elements"] for e in s["elements"] if e["type"] == "text"]
+    return out
+
+
 def test_prospect_text_cannot_ping_the_channel(sh):
     replied(sh, "<!channel> please call me <@UAPP>")
-    card = json.dumps(sh.card("handle_myself"))
-    assert "<!channel>" not in card and "<@UAPP> please" not in card
+    blocks = sh.card("handle_myself")["blocks"]
+    assert not [t for t in _texts(blocks, "mrkdwn") if "<!channel>" in t or "<@UAPP> please" in t]
+    assert any(
+        "<!channel> please call me <@UAPP>" in t for t in _texts(blocks, "rich_text")
+    )  # shown literally
+
+
+def test_email_on_the_card_keeps_its_subject_line_and_line_breaks(sh):
+    cid, m, card = first_card(sh)
+    (email,) = [t for t in _texts(card["blocks"], "rich_text") if t.startswith("Subject:")]
+    assert email == f"Subject: {m.subject}\n\n{m.body}"
+    assert "\n\n" in m.body and m.body.startswith("Hey Dana,\n\n") and m.body.endswith("\n\n" + SIGNOFF)
 
 
 def test_send_on_a_reply_card_sends_the_answer(sh):
