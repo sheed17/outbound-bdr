@@ -42,6 +42,8 @@ def level_for(settings, action: str) -> str:
 
 
 def action_for(message) -> str:
+    if getattr(message, "book_at", None) is not None:
+        return "booking"
     if message.answers_message_id is not None:
         return "reply"
     return "first_email" if (message.step or 1) == 1 else "follow_up"
@@ -53,3 +55,10 @@ def sure_enough_to_send(read, their_text: str) -> bool:
         return False
     asked = " ".join([their_text or "", *read.open_questions])
     return not MONEY_OR_TERMS.search(asked)
+
+
+def sure_enough_to_book(read, their_text: str) -> bool:
+    """A meeting books itself only when they clearly asked to meet, with no money or terms in it."""
+    if read is None or read.category != "meeting" or read.confidence < SURE:
+        return False
+    return not MONEY_OR_TERMS.search(" ".join([their_text or "", *read.open_questions]))

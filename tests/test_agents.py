@@ -331,7 +331,7 @@ def test_reply_may_use_offered_times_and_their_words():
         "answer",
         offer,
     )
-    assert d.body == body and d.template == "reply@v2"
+    assert d.body == body and d.template == "reply@v3"
     assert "Wednesday, January 6 at 10:00 AM PT" in llm.calls[0]["user"]
 
 
@@ -696,3 +696,33 @@ def test_reader_drops_a_suggested_time_in_the_past_or_far_off(when):
     llm = StubLlm(ReplyRead(category="meeting", confidence=0.95, suggested_time=when))
     r = reader(llm).read("Can we talk Tuesday at 10am?", [], date(2026, 12, 30))
     assert r.suggested_time is None
+
+
+# ------------------------------------------------------------------ a booked meeting
+
+BOOKED_AT = datetime(2027, 1, 5, 18, tzinfo=UTC)  # Tuesday, January 5 at 10:00 AM PT
+GOOD_BOOKED = (
+    "Hi Dana,\n\nThanks for getting back to me. Tuesday, January 5 at 10:00 AM PT works, and I've sent "
+    "a Google Meet invite for it. If you meant another time zone, just let me know."
+)
+
+
+def _booked_reply(*bodies):
+    llm, w = reply_writer(*(reply(b) for b in bodies))
+    r = ReplyRead(category="meeting", confidence=0.95, time_constraints="Tuesday at 10am")
+    their = ["Sounds interesting. Can we talk Tuesday at 10am?"]
+    return llm, lambda: w.write_reply(people()[0], their, r, PROFILE, "answer", None, booked=BOOKED_AT)
+
+
+def test_a_booked_meeting_is_confirmed_at_exactly_that_time():
+    llm, write = _booked_reply(GOOD_BOOKED)
+    assert write().body == GOOD_BOOKED
+    assert "<booked>\nTuesday, January 5 at 10:00 AM PT\n</booked>" in llm.calls[0]["user"]
+    assert "the invite is already on its way" in llm.calls[0]["system"]
+
+
+def test_a_booked_reply_naming_another_time_is_retried():
+    wrong = GOOD_BOOKED.replace("10:00 AM", "11:00 AM")
+    llm, write = _booked_reply(wrong, GOOD_BOOKED)
+    assert write().body == GOOD_BOOKED
+    assert "wrong_time" in llm.calls[1]["user"]

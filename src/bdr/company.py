@@ -65,7 +65,7 @@ class CompanyProfile(BaseModel):
     # calendar. Choosing among several account executives is plan 4 (it needs John's rule).
     account_executive: str = ""
     meeting_minutes: int = 30
-    meeting_title: str = "{company} | {us}"  # Brewbird's is "[Company] | BrewBird"
+    meeting_title: str = "{company} | {us}"  # the calendar event title
     # BDRs who take credit for ALF's deals, in turn when nobody owns the account (locked 2026-12-30).
     # `value` is what the deal's `bdr` field holds; `owner_id` is their HubSpot owner id.
     bdrs: list[Bdr] = []

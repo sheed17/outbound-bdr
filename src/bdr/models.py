@@ -48,6 +48,7 @@ class Company(_Row, Base):
         Date
     )  # after a firm no, nobody here is emailed until then
     sender: Mapped[str | None] = mapped_column(String(320))  # everyone here hears from this one inbox
+    bdr: Mapped[str | None] = mapped_column(String(200))  # the BDR credited here, who gets its hand-offs
 
 
 class Trigger(_Row, Base):
@@ -118,6 +119,7 @@ class Message(_Row, Base):
     sender: Mapped[str | None] = mapped_column(String(320), index=True)  # the inbox it went out from
     rfc822_id: Mapped[str | None] = mapped_column(String(400))  # the email's own Message-ID header
     dispatched_at: Mapped[datetime | None] = mapped_column(Utc)  # handed to the mailer; counts to the cap
+    book_at: Mapped[datetime | None] = mapped_column(Utc)  # a reply that books this time: invite first
 
 
 class CallTask(_Row, Base):

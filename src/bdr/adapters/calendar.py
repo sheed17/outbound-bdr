@@ -46,7 +46,14 @@ class CalendarRefused(RuntimeError):
 class Calendar(Protocol):
     def busy(self, start: datetime, end: datetime) -> list[tuple[datetime, datetime]]: ...
     def book(
-        self, event_id: str, attendee: str, starts_at: datetime, minutes: int, title: str, description: str
+        self,
+        event_id: str,
+        attendee: str,
+        starts_at: datetime,
+        minutes: int,
+        title: str,
+        description: str,
+        check_free: bool = True,
     ) -> Booking: ...
     def move(self, event_id: str, starts_at: datetime, minutes: int) -> Booking: ...
 
@@ -135,11 +142,14 @@ class GoogleCalendar:
     def _get(self, eid: str) -> dict | None:
         return self._call("GET", f"/calendars/{self.calendar}/events/{eid}", missing_ok=True)
 
-    def book(self, event_id: str, attendee: str, starts_at, minutes, title, description) -> Booking:
+    def book(
+        self, event_id: str, attendee: str, starts_at, minutes, title, description, check_free=True
+    ) -> Booking:
         _check_attendee(attendee, self.allowed)
         if (ev := self._get(event_id)) is not None and ev.get("status") != "cancelled":
             return self._booking(ev)  # a retry after a timeout: it was made
-        if not is_free(self.busy(starts_at, starts_at + timedelta(minutes=minutes)), starts_at, minutes):
+        span = (starts_at, starts_at + timedelta(minutes=minutes))
+        if check_free and not is_free(self.busy(*span), starts_at, minutes):
             raise SlotTaken(f"{starts_at.isoformat()} is no longer free")
         body = {
             "id": event_id,
@@ -180,17 +190,19 @@ class FakeCalendar:
     events: dict[str, dict] = field(default_factory=dict)
     allowed: frozenset[str] | None = None
     fail_next: BaseException | None = None  # raised once, on the next book or move
-    taken_at_book: bool = False  # someone takes the slot between the draft and the click
+    fail_busy: BaseException | None = None  # raised on every free/busy read while set
     checks: int = 0
 
     def busy(self, start, end):
         self.checks += 1
+        if self.fail_busy is not None:
+            raise self.fail_busy
         ours = [
             (e["starts_at"], e["starts_at"] + timedelta(minutes=e["minutes"])) for e in self.events.values()
         ]
         return [b for b in [*self.busy_times, *ours] if b[1] > start and b[0] < end]
 
-    def book(self, event_id, attendee, starts_at, minutes, title, description) -> Booking:
+    def book(self, event_id, attendee, starts_at, minutes, title, description, check_free=True) -> Booking:
         _check_attendee(attendee, self.allowed)
         if event_id in self.events:
             ev = self.events[event_id]
@@ -198,9 +210,9 @@ class FakeCalendar:
         if self.fail_next is not None:
             err, self.fail_next = self.fail_next, None
             raise err
-        if self.taken_at_book:
-            self.busy_times.append((starts_at, starts_at + timedelta(minutes=minutes)))
-        if not is_free(self.busy(starts_at, starts_at + timedelta(minutes=minutes)), starts_at, minutes):
+        if check_free and not is_free(
+            self.busy(starts_at, starts_at + timedelta(minutes=minutes)), starts_at, minutes
+        ):
             raise SlotTaken(starts_at.isoformat())
         self.events[event_id] = {
             "attendee": attendee,
