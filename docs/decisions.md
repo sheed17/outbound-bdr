@@ -79,6 +79,20 @@
 
 - 2026-12-30: Autonomy is the `AUTONOMY` setting (`first_email`, `follow_up`, `reply`, `booking`; empty means all `approve`), a worker variable for now; plan 4 Task 7 later moves it to an admin-changed table with the bar and review sample. On `auto`, ALF records its own approval (`decided_by=auto`, so later approval stats can leave it out), posts one line in Slack naming the person and company, and the send runs every existing check. Replies go by themselves only for question, soft no, referral and check-back, at 90% confidence or more, with no money or terms in their words. Meeting replies wait for calendar booking, which `booking=auto` will cover.
 
+## Locked by Rasheed (2026-12-30, not to be reopened)
+
+- **ALF is its own entity.** It runs on its own server around the clock, with its own inboxes, memory, name and personality (plan 5, Task 5). It scouts, qualifies, emails, follows up, answers, books and updates HubSpot by itself, and hands off to a BDR only when a person is needed. It never depends on a chat being open.
+- **Claude is for when a person wants something from ALF; Slack is for when ALF has something to tell a person.**
+  - LLM chat, through ALF's MCP server: what did you do today; why this company; prep me for this call; go after these; leave this one alone and remember why; save what I learned on a call; which triggers book the most meetings.
+  - ALF's Slack channel: the log, one line per event (`✉️ Emailed Mike Tran, Ridgeline`), details in the thread.
+  - A Slack ping only when a BDR is needed: who, what to do now, the phone number, what they said, what they care about, and what ALF would say.
+  - Team channel (#bell at Brewbird): one post per deal ALF creates.
+  - HubSpot: the record.
+- **A BDR's day:** Slack pings them to call Mike. They ask Claude for the full story, make the call, and tell Claude how it went. ALF takes it from there.
+- ALF speaks the same way everywhere: same name, same voice, in Slack and in chat.
+- **Credit.** A BDR gets the credit for every meeting and deal ALF books: ALF fills the deal's existing `bdr` field with a person, never with ALF. The BDR is the one who already owns the company or contact; if nobody does, take turns across the BDRs listed in config. That BDR also gets ALF's hand-offs for the account from then on. ALF's part is recorded separately (for example `alf_sourced` = yes, plus the trigger that started it); `deal_source` stays `BDR`. In the proof, Rasheed is the BDR. How Brewbird counts credit for pay is John's decision; nothing in the build depends on it.
+- No Slack Home page.
+
 ## For later (logged 2026-12-29, not built)
 
 - Trigger lines open with few words: mostly "Congrats on", "Heard" and "Saw". Revisit variety once real triggers flow.

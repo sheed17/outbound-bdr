@@ -528,6 +528,18 @@ The demo for John comes after all five plans are built (decided 2026-12-30). Thi
 
 **Every later plan ends the same way:** a live run on Railway and a list of what was never tried live.
 
+## After Task 10, before plan 2 (decided 2026-12-30)
+
+Built in this order, each with a short plan first and a live run on Railway at the end:
+
+1. **Reply cards and meeting-reply rules** (PR #10).
+2. **Autonomy levels**, `approve` or `auto` per action (new rule 1, PR #11). Plan 4 Task 7 keeps the bar, the review sample and the live-mode rules.
+3. **Calendar booking**, plan 4 Task 3 trimmed for the proof: `rasheed@trydeskpour.work` stands in as the account executive. ALF works out the time, checks free/busy, and books a 30-minute Google Meet ("Company | Deskpour") with **Send and book**, or by itself on `booking=auto`. The calendar event comes first, then the HubSpot deal and meeting; if the calendar fails, no deal and a person is told. Invites pass `ALLOWED_RECIPIENTS`. Choosing among account executives stays in plan 4; it needs John.
+4. **Credit on the deal:** the `bdr` field is a person (the company's or contact's owner, else the next BDR in turn from config; Rasheed in the proof), plus `alf_sourced` and the trigger in their own fields. `deal_source` stays `BDR`.
+5. **ALF's MCP server, first version** (moved up from plan 5): today's activity, look up a person or company with the full story, who needs a person, pause and resume, save a rep's note. Everyone signs in as themselves; every action goes through the existing checks. Later plans add their own tools, and plan 5's Slack agent calls the same tools. Check the current MCP docs first.
+6. **Slack as log and pings:** one line per event naming the person and company, details in the thread; a full card and an @mention only when a BDR is needed. No Slack Home page.
+7. **Team-channel deal post:** company, person and title, trigger, meeting time, account executive, HubSpot link. `TEAM_SLACK_CHANNEL_ID`, empty means off. One post per deal, never two, including after a retry.
+
 ## Moving to Brewbird
 
 After John's written approval, the switch is configuration:
