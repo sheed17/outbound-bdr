@@ -70,6 +70,9 @@
 - 2026-12-30: The first mail poll ever starts from now, not a day back, so mail already in the inboxes is never treated as a reply.
 - 2026-12-30: The booking card is how a meeting reaches HubSpot. With a proposed time it offers Confirm and Change time; without one (the call card's Booked, or a reply with no clear time) it offers only Set the time, and nothing goes to HubSpot until a person picks one. Only approvers can click. The time picker shows the clicker's time zone; cards show Pacific. A second confirm says who booked it and for when, and changes nothing: one deal and one meeting per contact per sequence.
 
+- 2026-12-30: Task 10 is trimmed to a live check: `demo-reset`, `demo-preflight` and `docs/runbook.md`, then one live run on Railway. The demo script, the preflight's seed email, the second run and the video wait until all five plans are built. Every plan now ends with a live run on Railway and a list of what was never tried live.
+- 2026-12-30: `demo-reset` treats contacts at `ALLOWED_RECIPIENTS` addresses as test records. It only lists them unless given `--yes`, refuses outside proof mode and while an email to one is being sent, and never deletes suppressions or HubSpot records. `demo-preflight` checks with read-only calls: Slack `auth.test`, the HubSpot account check, each Gmail inbox's profile, and Claude's models API for both model names.
+
 ## For later (logged 2026-12-29, not built)
 
 - Trigger lines open with few words: mostly "Congrats on", "Heard" and "Saw". Revisit variety once real triggers flow.

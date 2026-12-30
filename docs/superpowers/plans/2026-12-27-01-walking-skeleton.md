@@ -507,15 +507,26 @@ Rules:
 - [ ] **Step 5: Try it.** Clear the Dana demo contact first (ask before deleting). One email from each inbox to your test inbox, one reply back to each. Expected: the cards show the two different inboxes, and the replies appear in Slack with a draft, threaded with the right contact. Check spam; new domains land there.
 - [ ] **Step 6: Commit** `feat: gmail sending and polling`
 
-### Task 10: The demo
+### Task 10: The live run (trimmed)
 
-**Files:** Create `docs/demo.md`, `docs/runbook.md`. Modify `src/bdr/cli.py`. Test: `tests/test_cli.py`
+The demo for John comes after all five plans are built (decided 2026-12-30). This task proves the loop works live.
 
-- [ ] **Step 1: Write failing tests:** `demo` refuses an address outside `ALLOWED_RECIPIENTS`; `demo` creates Dana at Northlake with a new-office trigger; `demo-reset` clears only demo records and keeps suppressions; the unsubscribe step uses its own throwaway contact; `demo-preflight` names any suppressed inbox and fails unless every service answers, a seed email arrives within 2 minutes and at least 2 trial days remain.
-- [ ] **Step 2: Implement** and add the worker service on Railway.
-- [ ] **Step 3: Write `docs/demo.md`,** a 10-minute script: trigger, approve, inbox, call card, follow-up, reply, book, HubSpot deal, unsubscribe, kill switch. `docs/runbook.md` covers pausing, failed jobs and `needs_human`.
-- [ ] **Step 4: Run the full demo twice in the cloud.** Expected: both finish with a deal in HubSpot and nobody touching the database. Record one good run on video as a backup.
-- [ ] **Step 5: Commit** `feat: end-to-end demo`
+**Files:** Create `docs/runbook.md`. Modify `src/bdr/cli.py`. Test: `tests/test_cli.py`
+
+- [x] **Step 1: Write failing tests:**
+  - `demo` refuses an address outside `ALLOWED_RECIPIENTS`;
+  - `demo` creates Dana at Northlake with a new-office trigger;
+  - `demo-reset` lists what it would delete, deletes only with `--yes`, clears only test records and keeps suppressions;
+  - the unsubscribe step uses its own throwaway contact;
+  - `demo-preflight` fails unless every service answers, names any suppressed test inbox, and needs at least 2 trial days.
+- [x] **Step 2: Implement.**
+- [x] **Step 3: Write `docs/runbook.md`:** pausing, failed jobs, `needs_human`, and before and after a run.
+- [ ] **Step 4: One full live run on Railway**, with prospect `rsamady2+alf@gmail.com`. It ends with a meeting and deal in HubSpot. Also run a "not interested" reply and a "stop" reply, each from its own throwaway plus-address contact. Clear Dana's test records first.
+- [ ] **Step 5: List what was never tried live**, and commit.
+
+**Postponed until all five plans are built:** `docs/demo.md` (the 10-minute script), the preflight's seed email that must arrive within 2 minutes, two full runs in the cloud, and a video of one.
+
+**Every later plan ends the same way:** a live run on Railway and a list of what was never tried live.
 
 ## Moving to Brewbird
 

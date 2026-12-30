@@ -317,3 +317,7 @@ Every source, including those from plan 2 and Task 2, is one entry in `sources.y
 - [ ] **Step 4: Switch on only what earns it.** A `start` source needs at least 5 useful out of 20 to be enabled. `source_report` posts every Friday. A source with no useful result in 3 weeks is flagged for removal.
 
 **Done when:** every source in the table is built and measured, or has a written reason why not.
+
+## Finishing this plan
+
+End with a live run on Railway, and list what was never tried live (decided 2026-12-30).

@@ -68,6 +68,9 @@ How this system can break and what it must do instead. From a stress test of all
 | 102 | The worker dies between Gmail accepting a send and us recording it | On restart, look in Sent: found means sent; not found goes to a person; never resent | P1 T9 |
 | 103 | Two people click Confirm on the same booking | One deal and one meeting; the second card says who booked it and for when | Booking card |
 | 104 | A call is marked Booked with no time | The card asks for the time; HubSpot waits; it is never guessed | Booking card |
+| 105 | `demo-reset` runs while an email to a test contact is being sent | Refuses and asks to try again in a minute; nothing is deleted | P1 T10 |
+| 106 | A test address was suppressed by an earlier run's "stop" reply | `demo-reset` keeps the suppression; `demo-preflight` names the address and fails, so the next run uses a new one | P1 T10 |
+| 107 | `demo-reset` is run without thinking | It only lists what it would delete; `--yes` deletes, and only at `ALLOWED_RECIPIENTS` addresses, only in proof mode | P1 T10 |
 | 99 | Two coworkers are contacted on the same day | Both get the company's inbox, never two different addresses | P1 T9 |
 | 100 | A send times out or Gmail answers 5xx | Search Sent by our Message-ID, then by recipient and subject; one match is sent, none or two go to a person | P1 T9 |
 | 98 | A Gmail refresh token stops working (password change, revoked, 6 months unused) | That inbox stops sending and polling and alerts; the other inbox carries on | P1 T9 |
