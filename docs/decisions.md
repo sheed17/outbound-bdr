@@ -100,9 +100,11 @@
 
 - 2026-12-30: Rasheed's read-only Brewbird sales MCP server (`brewbirdMCP`) is approved, verbally (relay 021). Nothing changes now. For the move to Brewbird, ALF's MCP server reuses its read-only tools (account lookup, owned accounts, nearby accounts, permit feeds) instead of rebuilding them.
 
+- 2026-12-30 (relay 023): triggers ranked new workplace hire and new office first; plan 2 first, new-hire feed first in plan 3. A click counts after 5 minutes from sending. Opens raise priority, never ping; no tracking pixel by default. Neighbor tasting later in plan 3, from the deal stage. Distill and Celoia contact lists in the send check are a launch blocker; replaced Brok routines get turned off at go-live.
+
 ## Open, for John and Manit later (logged 2026-12-30, relay 021)
 
-- The design blocks companies owned by a rep, but the locked credit rule gives credit to the account's owner. Every BDR was topped up to about 200 owned companies on Dec 22, so blocking them all could leave ALF few good Bay Area companies. Not solved now.
+- The design blocks companies owned by a rep, but the locked credit rule gives credit to the account's owner. Every BDR was topped up to about 200 owned companies on Dec 22. **Mostly solved (relay 023):** ALF starts on unowned companies (317 graded A or B, 2,109 in all). Working owned but untouched accounts is a later choice for John and Manit.
 
 ## For later (logged 2026-12-29, not built)
 
