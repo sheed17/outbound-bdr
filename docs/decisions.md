@@ -108,6 +108,8 @@
 
 - 2026-12-30: Review fixes (relays 024 and 025). MCP sign-in only ever returns to `mcp_redirect_uris`, Claude's two callbacks by default, matched exactly. Outside text loses angle brackets and line breaks before it reaches Claude. `booking=auto` books an exact time, or a weekday and clock time within 7 days; the reader leaves `suggested_time` empty for anything looser. A deleted event, or ours at another time, is never a success. Prep notes name a person through `bdrs[].slack_id`. Database sessions are pinned to UTC.
 
+- 2026-12-30: Plan 2, Tasks 1 and 2 (city feeds and filter), checked against live data. San José resource: `045b3678-e923-4002-b696-300955bc6d06`, "Last 30 days Building Permits", refreshed daily; the tenant is often named in `FOLDERNAME`, before the "(BEMP 100%)" marker, with square feet in `SQUAREFOOTAGE`. San Francisco permits have no tenant or suite field; the suite or floor is in `description`. Only San José's commercial permits are stored, because home permits name their owners. A business registered without a company form (Inc, LLC and so on) counts as a sole owner and is dropped. Mail drops and coworking are found from the data: 40 or more open registrations at one address since 2023. `LeaseNewsFeed` isn't built: it needs a Tavily key.
+
 ## Open, for John and Manit later (logged 2026-12-30, relay 021)
 
 - The design blocks companies owned by a rep, but the locked credit rule gives credit to the account's owner. Every BDR was topped up to about 200 owned companies on Dec 22. **Mostly solved (relay 023):** ALF starts on unowned companies (317 graded A or B, 2,109 in all). Working owned but untouched accounts is a later choice for John and Manit.

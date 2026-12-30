@@ -1,0 +1,144 @@
+[
+ {
+  "uniqueid": "1439762-12-261-1191793",
+  "certificate_number": "1191793",
+  "ttxid": "1439762-12-261",
+  "ownership_name": "Deliberately Services Incorporated",
+  "dba_name": "Deliberately Services Incorporated",
+  "full_business_address": "28 Geary St Ste 650",
+  "city": "San Francisco",
+  "state": "CA",
+  "business_zip": "94108",
+  "dba_start_date": "2026-12-15T00:00:00.000",
+  "location_start_date": "2026-12-15T00:00:00.000",
+  "self_reported_naics_code": "541199",
+  "parking_tax": false,
+  "transient_occupancy_tax": false,
+  "location": {
+   "type": "Point",
+   "coordinates": [
+    -122.4041445,
+    37.788147
+   ]
+  },
+  "supervisor_district": "3",
+  "community_benefit_district": "Union Square Business Improvement District",
+  "neighborhoods_analysis_boundaries": "Financial District/South Beach",
+  "data_as_of": "2026-12-29T00:00:00.000",
+  "data_loaded_at": "2026-12-29T04:20:19.000",
+  "mail_city": "Reno"
+ },
+ {
+  "uniqueid": "1440519-12-261-1192118",
+  "certificate_number": "1192118",
+  "ttxid": "1440519-12-261",
+  "ownership_name": "Compliance Solutions Inc.",
+  "dba_name": "Compliance Solutions Inc.",
+  "full_business_address": "1865 E Herndon Ave Ste K357",
+  "city": "Clovis",
+  "state": "CA",
+  "business_zip": "93611",
+  "dba_start_date": "2026-12-28T00:00:00.000",
+  "location_start_date": "2026-12-28T00:00:00.000",
+  "self_reported_naics_code": "541330",
+  "parking_tax": false,
+  "transient_occupancy_tax": false,
+  "location": {
+   "type": "Point",
+   "coordinates": [
+    -119.681548308,
+    36.83857493
+   ]
+  },
+  "data_as_of": "2026-12-29T00:00:00.000",
+  "data_loaded_at": "2026-12-29T04:20:19.000",
+  "mail_city": "Reno"
+ },
+ {
+  "uniqueid": "1439682-12-261-1188388",
+  "certificate_number": "1188388",
+  "ttxid": "1439682-12-261",
+  "ownership_name": "Kl Premier Management Inc",
+  "dba_name": "Kl Premier Management Inc",
+  "full_business_address": "280 Beale St Unit 802",
+  "city": "San Francisco",
+  "state": "CA",
+  "business_zip": "94105",
+  "dba_start_date": "2026-08-15T00:00:00.000",
+  "location_start_date": "2026-12-15T00:00:00.000",
+  "self_reported_naics_code": "541612",
+  "parking_tax": false,
+  "transient_occupancy_tax": false,
+  "location": {
+   "type": "Point",
+   "coordinates": [
+    -122.3931465,
+    37.788795
+   ]
+  },
+  "supervisor_district": "6",
+  "community_benefit_district": "East Cut (Greater Rincon Hill)",
+  "neighborhoods_analysis_boundaries": "Financial District/South Beach",
+  "data_as_of": "2026-12-29T00:00:00.000",
+  "data_loaded_at": "2026-12-29T04:20:19.000",
+  "mail_city": "Reno"
+ },
+ {
+  "uniqueid": "1439978-12-261-1191890",
+  "certificate_number": "1191890",
+  "ttxid": "1439978-12-261",
+  "ownership_name": "Calgary Street Technology Inc.",
+  "dba_name": "Calgary Street Technology Inc.",
+  "full_business_address": "600 Townsend St",
+  "city": "San Francisco",
+  "state": "CA",
+  "business_zip": "94103",
+  "dba_start_date": "2026-12-17T00:00:00.000",
+  "location_start_date": "2026-12-17T00:00:00.000",
+  "self_reported_naics_code": "541511",
+  "parking_tax": false,
+  "transient_occupancy_tax": false,
+  "location": {
+   "type": "Point",
+   "coordinates": [
+    -122.4026955,
+    37.771713
+   ]
+  },
+  "supervisor_district": "6",
+  "community_benefit_district": "SoMa West",
+  "neighborhoods_analysis_boundaries": "South of Market",
+  "data_as_of": "2026-12-29T00:00:00.000",
+  "data_loaded_at": "2026-12-29T04:20:19.000",
+  "mail_city": "Reno"
+ },
+ {
+  "uniqueid": "1439462-12-261-0429384",
+  "certificate_number": "0429384",
+  "ttxid": "1439462-12-261",
+  "ownership_name": "Bc Group Inc",
+  "dba_name": "Bird And Buffalo Thai Whiskey Bar",
+  "full_business_address": "1489 Folsom St",
+  "city": "San Francisco",
+  "state": "CA",
+  "business_zip": "94103",
+  "dba_start_date": "2008-06-15T00:00:00.000",
+  "location_start_date": "2026-12-11T00:00:00.000",
+  "self_reported_naics_code": "722511",
+  "parking_tax": false,
+  "transient_occupancy_tax": false,
+  "location": {
+   "type": "Point",
+   "coordinates": [
+    -122.413374,
+    37.771722
+   ]
+  },
+  "supervisor_district": "6",
+  "community_benefit_district": "SoMa West",
+  "neighborhoods_analysis_boundaries": "South of Market",
+  "data_as_of": "2026-12-29T00:00:00.000",
+  "data_loaded_at": "2026-12-29T04:20:19.000",
+  "mail_city": "Reno"
+ }
+]

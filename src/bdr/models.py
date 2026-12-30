@@ -15,6 +15,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -211,3 +212,16 @@ class McpGrant(_Row, Base):
     user_id: Mapped[str | None] = mapped_column(String(64))  # the Slack user id
     data: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)
     expires_at: Mapped[datetime | None] = mapped_column(Utc)
+
+
+class RawRecord(_Row, Base):
+    """One city record as we last saw it, so the radar returns only what is new or has moved on."""
+
+    __tablename__ = "raw_records"
+    __table_args__ = (UniqueConstraint("source", "external_id", name="uq_raw_records_source_external_id"),)
+    source: Mapped[str] = mapped_column(String(32))
+    external_id: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str | None] = mapped_column(String(32))
+    event_date: Mapped[date | None] = mapped_column(Date)
+    payload: Mapped[dict[str, Any]] = mapped_column(Json)
+    first_seen_at: Mapped[datetime] = mapped_column(Utc)

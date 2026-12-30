@@ -166,6 +166,11 @@ How this system can break and what it must do instead. From a stress test of all
 | 133 | Our event already exists at another time | Refused, not reported as this booking; a person is told | Calendar |
 | 134 | On `auto`, a guessed weekday and time is more than 7 days away | A card for a person; nothing is booked by itself | Calendar |
 | 135 | The database server's default time zone isn't UTC | Every session is pinned to UTC, so return dates never shift | All |
+| 136 | A city renames a field or drops it | Over 20% missing, or a rejected query, stops that feed with the field's name; the others carry on | P2 T1 |
+| 137 | A city feed is empty or a week old | Marked suspect with the reason, never read as "nothing new" | P2 T1 |
+| 138 | A permit doesn't name its tenant | Shown as "tenant unknown"; the property owner is never used as the tenant | P2 T1 |
+| 139 | A new firm registers at a mail drop or coworking address | Marked registration only, by suite, so the rest of the tower isn't affected | P2 T2 |
+| 140 | A wiring or plumbing permit follows the main office permit | Dropped as building upkeep unless it also says office build-out | P2 T2 |
 | 130 | A sign-in code or refresh token is used twice | The second use fails; refresh tokens rotate | MCP v1 |
 | 132 | A team post job is retried after a Slack error | Posted once: recorded before posting, removed again if the post fails | Slack log |
 | 133 | ALF goes live where HubSpot already posts each deal to the team channel | ALF never posts a second; it only sets the deal fields | Slack log |
