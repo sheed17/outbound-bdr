@@ -227,3 +227,48 @@ def test_the_dry_run_prints_the_digest_and_keeps_nothing(session_factory):
     assert "Acme 1 Robotics" in out and "Evidence search is off" in out
     with session_factory() as s:
         assert s.scalars(select(RadarItem)).all() == [] and s.scalars(select(Job)).all() == []
+
+
+def test_each_posted_item_carries_its_stored_id_for_the_rating_buttons(db):
+    run(db, [Given("sf_businesses", acme(1), acme(2))], FakeSearch())
+    (job,) = db.scalars(select(Job).where(Job.kind == "radar_post"))
+    stored = {i.id: i for i in db.scalars(select(RadarItem))}
+    assert sorted(x["id"] for x in job.payload["items"]) == sorted(stored)
+    assert all(x["line"] in job.payload["text"] for x in job.payload["items"])
+    assert {tuple(i.sources) for i in stored.values()} == {("sf_businesses",)}
+
+
+# ------------------------------------------------------------------ unchecked items come back (relay 036)
+
+
+def test_an_unchecked_item_is_judged_again_on_a_later_day_and_posted_once_checked(db):
+    run(db, [Given("sf_businesses", acme(1))], search=None)  # no key: listed as not checked
+    later = date(2027, 1, 4)
+    search = FakeSearch(results={"Acme 1": [article(1, when=date(2026, 12, 28))]})
+    run(db, [Given("sf_businesses")], search, [moved(1)], today=later)  # the city sends nothing new
+    assert search.queries and "Acme 1 Robotics" in posts(db)[-1]
+    item = db.scalar(select(RadarItem).where(RadarItem.day == later))
+    assert item.checked and item.actionable
+
+
+def test_a_still_unchecked_item_is_never_posted_twice(db):
+    run(db, [Given("sf_businesses", acme(1))], search=None)
+    run(db, [Given("sf_businesses")], FakeSearch(), today=date(2027, 1, 4))  # searched, nothing found
+    assert "Acme 1" not in posts(db)[-1]
+    assert db.scalars(select(RadarItem).where(RadarItem.day == date(2027, 1, 4))).all() == []
+
+
+def test_a_checked_item_is_not_judged_again(db):
+    search = FakeSearch(results={"Acme 1": [article(1)]})
+    run(db, [Given("sf_businesses", acme(1))], search, [moved(1)])
+    run(db, [Given("sf_businesses")], search, today=date(2027, 1, 4))
+    assert search.used == 1
+
+
+def test_unchecked_items_wait_while_search_is_off_and_lapse_after_30_days(db):
+    run(db, [Given("sf_businesses", acme(1))], search=None)
+    run(db, [Given("sf_businesses")], search=None, today=date(2027, 1, 4))
+    assert "Acme 1" not in posts(db)[-1]  # nothing to check it with: not posted again
+    search = FakeSearch()
+    run(db, [Given("sf_businesses")], search, today=date(2027, 2, 2))  # 34 days later
+    assert search.used == 0

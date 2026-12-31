@@ -15,6 +15,7 @@ from bdr.jobs import ServiceDown
 from bdr.models import RawRecord
 from bdr.radar.feeds import (
     CKAN,
+    DBI,
     SOCRATA,
     FeedShapeChanged,
     OfficeSignal,
@@ -63,7 +64,8 @@ def test_an_sf_permit_keeps_its_facts_and_never_invents_a_tenant(city):
         date(2026, 12, 17),
     )
     assert s.company_name is None and s.description.startswith("ste 1900: ti")
-    assert "permit_number=202611020217" in s.source_url
+    # the city's own permit page, which a person can read (relay 036), not the data link
+    assert s.source_url == f"{DBI}?page=Permit&PermitNumber=202611020217"
 
 
 def test_a_filed_permit_is_an_early_signal(city):

@@ -256,6 +256,7 @@ class RadarItem(_Row, Base):
     day: Mapped[date] = mapped_column(Date)
     key: Mapped[str] = mapped_column(String(200))  # the candidate's first merge key
     keys: Mapped[list[str]] = mapped_column(Json, default=list)  # every merge key: a later record joins it
+    sources: Mapped[list[str]] = mapped_column(Json, default=list)  # the feeds it came from
     company_name: Mapped[str | None] = mapped_column(String(200))
     address: Mapped[str | None] = mapped_column(String(300))
     city: Mapped[str | None] = mapped_column(String(100))
@@ -270,3 +271,15 @@ class RadarItem(_Row, Base):
     source_urls: Mapped[list[str]] = mapped_column(Json, default=list)
     verdict: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)
     problems: Mapped[list[str]] = mapped_column(Json, default=list)
+
+
+class RadarRating(_Row, Base):
+    """One person's verdict on one radar item. A second click replaces the first."""
+
+    __tablename__ = "radar_ratings"
+    __table_args__ = (UniqueConstraint("item_id", "rater", name="uq_radar_ratings_item_rater"),)
+    item_id: Mapped[int] = mapped_column(ForeignKey("radar_items.id", ondelete="CASCADE"))
+    rater: Mapped[str] = mapped_column(String(32))  # their Slack user id
+    good: Mapped[bool] = mapped_column(Boolean)
+    reason: Mapped[str | None] = mapped_column(String(32))  # why not, from REASONS
+    rated_at: Mapped[datetime] = mapped_column(Utc)

@@ -179,6 +179,9 @@ class _Socrata:
         return f"{SOCRATA}/{self.dataset}.json?{urlencode(match)}"
 
 
+DBI = "https://dbiweb02.sfgov.org/dbipts/default.aspx"  # SF's permit tracking page, one per permit
+
+
 class SfPermits(_Socrata):
     source, dataset = "sf_permits", "i98e-djp9"
     required = ("permit_number", "status", "status_date", "street_name", "description")
@@ -204,7 +207,7 @@ class SfPermits(_Socrata):
             zip=r.get("zipcode"),
             event_date=(issued or filed) if is_issued else filed,
             description=_text(r.get("description")) or "",
-            source_url=self._link(permit_number=number),
+            source_url=f"{DBI}?{urlencode({'page': 'Permit', 'PermitNumber': number})}",  # readable
             cost=_money(r.get("revised_cost") or r.get("estimated_cost")),
             existing_use=r.get("existing_use"),
             proposed_use=r.get("proposed_use"),

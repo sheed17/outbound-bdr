@@ -30,7 +30,7 @@ class Chat(Protocol):
     def post_ping(self, text: str) -> None: ...  # our own words only; mentions work
     def post_log(self, line: str, details: str = "") -> None: ...
     def post_team(self, text: str, blocks: list[dict]) -> None: ...
-    def post_radar(self, text: str) -> None: ...  # the digest; its outside text is already escaped
+    def post_radar(self, text: str, items: list[dict] = ()) -> None: ...  # outside text already escaped
     def finish_card(self, channel: str, ts: str, text: str, blocks: list | None = None) -> None: ...
     def tell(self, user: str, text: str) -> None: ...
 
@@ -51,6 +51,7 @@ class FakeChat:
         self.logs: list[tuple[str, str]] = []
         self.team: list[tuple[str, list[dict]]] = []
         self.radar: list[str] = []
+        self.radar_items: list[list[int]] = []
 
     def post_approval(self, message, contact, trigger, thread=(), company_name="", call=None) -> None:
         self.approvals.append(message.id)
@@ -84,8 +85,9 @@ class FakeChat:
     def post_team(self, text, blocks) -> None:
         self.team.append((text, blocks))
 
-    def post_radar(self, text) -> None:
+    def post_radar(self, text, items=()) -> None:
         self.radar.append(text)
+        self.radar_items.append([i["id"] for i in items])
 
     def finish_card(self, channel, ts, text, blocks=None) -> None:
         self.finished.append((channel, ts, text))
@@ -489,9 +491,16 @@ class SlackChat:
             channel=self.settings.team_slack_channel_id, text=_cut(text, 300), blocks=blocks
         )
 
-    def post_radar(self, text) -> None:
-        """One section per line (a Slack post holds 50), in RADAR_CHANNEL_ID or else ALF's channel."""
-        blocks = [md(line) for line in text.splitlines() if line.strip()][:50]
+    def post_radar(self, text, items=()) -> None:
+        """One section per line, each item with its rating buttons (a Slack post holds 50 blocks), in
+        RADAR_CHANNEL_ID or else ALF's channel."""
+        from bdr.radar.ratings import item_blocks
+
+        rated = {i["line"]: i["id"] for i in items}
+        blocks = []
+        for line in (x for x in text.splitlines() if x.strip()):
+            blocks += item_blocks(rated[line], line) if line in rated else [md(line)]
+        blocks = blocks[:50]
         channel = self.settings.radar_channel_id or self.channel
         self.client.chat_postMessage(channel=channel, text=_cut(text.splitlines()[0], 300), blocks=blocks)
 
