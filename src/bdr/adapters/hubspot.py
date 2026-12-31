@@ -38,6 +38,7 @@ CONTACT_TO_PRIMARY_COMPANY, DEAL_TO_PRIMARY_COMPANY = 1, 5  # HubSpot's associat
 REASON_WORDS = {
     "interested_reply": "Interested reply",
     "call_first": "Said not now, call today",
+    "no_show": "No-show, call now",
     "promised_date": "Date they gave us",
     "top_company": "Top company",
     "follow_up": "Follow up",
@@ -314,6 +315,19 @@ class HubSpotCrm:
                 props["bdr_ref"] = meeting_key
             self._create("meetings", props, hs_contact)
         return deal_id
+
+    def update_meeting(self, key: str, starts_at: datetime, outcome: str) -> None:
+        """The meeting made with the deal `key`, at its real time and with its outcome."""
+        meeting_id = self._find("meetings", f"{key}:meeting")
+        if meeting_id is None:
+            raise RuntimeError(f"HubSpot has no meeting for {key} yet; retry")
+        props = {
+            "hs_timestamp": _ts(starts_at),
+            "hs_meeting_start_time": _ts(starts_at),
+            "hs_meeting_end_time": _ts(starts_at + MEETING_LENGTH),
+            "hs_meeting_outcome": outcome,
+        }
+        self._call("PATCH", f"/crm/objects/{V}/meetings/{meeting_id}", json={"properties": props})
 
 
 # ------------------------------------------------------------------ hubspot-setup
