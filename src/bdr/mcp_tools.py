@@ -128,7 +128,7 @@ def _story(s: Session, c: Contact) -> list[str]:
         f"## {_name(c)}{f', {_clean(c.title)}' if c.title else ''} at {_clean(co.name)} ({_clean(c.email)})",
         f"State: {c.state.value}, {c.step} of {c.max_step} emails sent"
         + (f", waiting on a person ({c.open_decision})" if c.open_decision else ""),
-        f"Phone: {c.phone or 'none'}. Hears from: {c.sender or 'not chosen yet'}",
+        f"Phone: {_clean(c.phone) or 'none'}. Hears from: {c.sender or 'not chosen yet'}",
     ]
     known = dossier(s, co.id, c.id)
     if known.remembers:
@@ -177,7 +177,8 @@ def look_up(s: Session, query: str) -> str:
     out = []
     for co in companies:
         notes = s.scalars(select(Note).where(Note.company_id == co.id).order_by(Note.id)).all()
-        out += [f"# {_clean(co.name)} ({co.domain or 'no domain'}), BDR: {co.bdr or 'none yet'}"]
+        domain, bdr = _clean(co.domain) or "no domain", _clean(co.bdr) or "none yet"
+        out += [f"# {_clean(co.name)} ({domain}), BDR: {bdr}"]
         out += [f"Note from <@{n.by}>: {_theirs(n.text)}" for n in notes]
     for c in contacts:
         out += _story(s, c) + [""]

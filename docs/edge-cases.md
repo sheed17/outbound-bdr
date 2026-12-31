@@ -171,48 +171,49 @@ How this system can break and what it must do instead. From a stress test of all
 | 138 | A permit doesn't name its tenant | Shown as "tenant unknown"; the property owner is never used as the tenant | P2 T1 |
 | 139 | A new firm registers at a mail drop or coworking address | Marked registration only, by suite, so the rest of the tower isn't affected | P2 T2 |
 | 140 | A wiring or plumbing permit follows the main office permit | Dropped as building upkeep unless it also says office build-out | P2 T2 |
-| 130 | A sign-in code or refresh token is used twice | The second use fails; refresh tokens rotate | MCP v1 |
-| 132 | A team post job is retried after a Slack error | Posted once: recorded before posting, removed again if the post fails | Slack log |
-| 133 | ALF goes live where HubSpot already posts each deal to the team channel | ALF never posts a second; it only sets the deal fields | Slack log |
-| 134 | The worker restarts and a log job runs again | One line per event (deduped per email, reply and booking) | Slack log |
-| 131 | A note names more than one person or company | Not saved; ALF asks which one | MCP v1 |
-| 141 | A meeting booked by email closes an open call task | Not counted as a call or as a meeting from a call | P4 T6 |
-| 142 | The worker is down at the Friday report time, or Friday is a quiet day | Posted on the next business day about Friday's week; a quiet Friday is skipped | P4 T6 |
-| 143 | A fact in memory was a joke, a guess or only the model's idea | Kept as uncertain; never used in an email | P5 T1 |
-| 144 | The model quotes words that aren't in the message, or adds a name or number | No quote, no memory; an added detail falls back to their exact words | P5 T1 |
-| 145 | A reply mentions surgery, family, religion or politics | Not stored as a memory | P5 T1 |
-| 146 | An older message is read after a newer one | Kept as history; the newer statement stays believed | P5 T1 |
-| 147 | Someone else answers in the contact's thread | Remembered as uncertain and under their own address, not as the contact's words | P5 T1 |
-| 148 | They switched vendors after telling us when the contract ends | The old date is replaced; a comeback not yet sent is withdrawn with its reason | P5 T3 |
-| 149 | The model is down or memory fails | Its own job retries; replies and sending carry on | P5 T1 |
-| 150 | A comeback's follow-up would land in the old sequence's thread | Each sequence follows its own first email | P5 T3 |
-| 151 | A company trigger has no date | A dated one is used first, so a comeback's email gives the right reason | P5 T3 |
-| 152 | The worker was down for several mornings | One comeback run for today; the missed days are not replayed | P5 T3 |
-| 153 | Someone booked asks for another time | The same event is moved, then the reply goes. Never a second event or deal | Meetings |
-| 154 | The new time is taken between the draft and the click | Nothing moves or is sent; a new answer offers two free times | Meetings |
-| 155 | Google times out while moving or cancelling | Tried once. The next try reads the event first, so a change that worked is never repeated | Meetings |
-| 156 | Google refuses a move or cancel | No email goes out; the BDR is pinged to do it by hand | Meetings |
-| 157 | Someone booked asks to cancel | The BDR is pinged at once; on approval the event goes, then one note offers two times | Meetings |
-| 158 | They confirm the time they already have | Not a change; the meeting and its reminder stay | Meetings |
-| 159 | "Can we push this to March?" from someone booked | A person picks the date | Meetings |
-| 160 | They decline the invite and also email a new time | One answer, to the email. The decline starts no second note | Meetings |
-| 161 | A guest declines, or the event is deleted | A person is pinged once and one rebooking note is drafted | Meetings |
-| 162 | The account executive declines | A person is pinged once; the prospect hears nothing | Meetings |
-| 163 | Someone moves the event by hand on the calendar | ALF follows it: reminder, record and HubSpot take the new time | Meetings |
-| 164 | The guest forwarded the invite to someone off ALLOWED_RECIPIENTS | Moving or cancelling is refused in proof, since it would email them | Meetings |
-| 165 | Someone booked unsubscribes | Permanent. No reminder or note; a person decides about the meeting | Meetings |
-| 166 | A no-show was booked by phone and there is no email thread | A person calls; no note is drafted | Meetings |
-| 167 | Nobody says if the meeting was held | One quiet line at 5:30 PM PT that day, with no ping | Meetings |
-| 168 | The worker dies between creating a contact and starting it, or the morning run is retried | The lead is marked first and finished on the next run; nobody is started or posted about twice | P3 T7 |
-| 169 | The worker was down for days, or starts at 11:00 | Older days are never replayed; today's run happens at once if the workday isn't over | P3 T7 |
-| 170 | A lead's email isn't in ALLOWED_RECIPIENTS | Research only: listed, never made a contact, emailed or put on the call list | P3 T7 |
-| 171 | Someone at a company opts out and we know a colleague | ALF starts nobody new there; people already in motion carry on unless the opt-out was for the company | P3 T7 |
-| 172 | A firm no, then a new trigger at the same company | It still rests the full 90 days; only a rest after silence ends early | P3 T7 |
-| 173 | A person stopped a contact or rejected their draft | ALF doesn't go around that decision to a colleague | P3 T7 |
-| 174 | A second person's trigger expires while the first is being emailed | They are kept as the next person to try, and the email claims no news | P3 T7 |
-| 175 | More good leads than the inboxes can carry, follow-ups included | The rest wait, are checked again, and go first tomorrow | P3 T7 |
-| 176 | Someone says stop on the phone and we have no email for them | The lead is dropped for good; a newer trigger never brings it back | P3 T7 |
-| 177 | `demo-day` is run where DATABASE_URL points at a server | Refused; it only uses its own local database | P3 T7 |
+| 141 | The HubSpot key lacks a permission a new feature needs (the companies scopes in the Dec 30 booking test) | `hubspot-setup` and `demo-preflight` probe each object without changing anything and name the missing permission in plain words; the job keeps retrying until it's added | P1, radar-dedupe |
+| 142 | A sign-in code or refresh token is used twice | The second use fails; refresh tokens rotate | MCP v1 |
+| 143 | A team post job is retried after a Slack error | Posted once: recorded before posting, removed again if the post fails | Slack log |
+| 144 | ALF goes live where HubSpot already posts each deal to the team channel | ALF never posts a second; it only sets the deal fields | Slack log |
+| 145 | The worker restarts and a log job runs again | One line per event (deduped per email, reply and booking) | Slack log |
+| 146 | A note names more than one person or company | Not saved; ALF asks which one | MCP v1 |
+| 147 | A meeting booked by email closes an open call task | Not counted as a call or as a meeting from a call | P4 T6 |
+| 148 | The worker is down at the Friday report time, or Friday is a quiet day | Posted on the next business day about Friday's week; a quiet Friday is skipped | P4 T6 |
+| 149 | A fact in memory was a joke, a guess or only the model's idea | Kept as uncertain; never used in an email | P5 T1 |
+| 150 | The model quotes words that aren't in the message, or adds a name or number | No quote, no memory; an added detail falls back to their exact words | P5 T1 |
+| 151 | A reply mentions surgery, family, religion or politics | Not stored as a memory | P5 T1 |
+| 152 | An older message is read after a newer one | Kept as history; the newer statement stays believed | P5 T1 |
+| 153 | Someone else answers in the contact's thread | Remembered as uncertain and under their own address, not as the contact's words | P5 T1 |
+| 154 | They switched vendors after telling us when the contract ends | The old date is replaced; a comeback not yet sent is withdrawn with its reason | P5 T3 |
+| 155 | The model is down or memory fails | Its own job retries; replies and sending carry on | P5 T1 |
+| 156 | A comeback's follow-up would land in the old sequence's thread | Each sequence follows its own first email | P5 T3 |
+| 157 | A company trigger has no date | A dated one is used first, so a comeback's email gives the right reason | P5 T3 |
+| 158 | The worker was down for several mornings | One comeback run for today; the missed days are not replayed | P5 T3 |
+| 159 | Someone booked asks for another time | The same event is moved, then the reply goes. Never a second event or deal | Meetings |
+| 160 | The new time is taken between the draft and the click | Nothing moves or is sent; a new answer offers two free times | Meetings |
+| 161 | Google times out while moving or cancelling | Tried once. The next try reads the event first, so a change that worked is never repeated | Meetings |
+| 162 | Google refuses a move or cancel | No email goes out; the BDR is pinged to do it by hand | Meetings |
+| 163 | Someone booked asks to cancel | The BDR is pinged at once; on approval the event goes, then one note offers two times | Meetings |
+| 164 | They confirm the time they already have | Not a change; the meeting and its reminder stay | Meetings |
+| 165 | "Can we push this to March?" from someone booked | A person picks the date | Meetings |
+| 166 | They decline the invite and also email a new time | One answer, to the email. The decline starts no second note | Meetings |
+| 167 | A guest declines, or the event is deleted | A person is pinged once and one rebooking note is drafted | Meetings |
+| 168 | The account executive declines | A person is pinged once; the prospect hears nothing | Meetings |
+| 169 | Someone moves the event by hand on the calendar | ALF follows it: reminder, record and HubSpot take the new time | Meetings |
+| 170 | The guest forwarded the invite to someone off ALLOWED_RECIPIENTS | Moving or cancelling is refused in proof, since it would email them | Meetings |
+| 171 | Someone booked unsubscribes | Permanent. No reminder or note; a person decides about the meeting | Meetings |
+| 172 | A no-show was booked by phone and there is no email thread | A person calls; no note is drafted | Meetings |
+| 173 | Nobody says if the meeting was held | One quiet line at 5:30 PM PT that day, with no ping | Meetings |
+| 174 | The worker dies between creating a contact and starting it, or the morning run is retried | The lead is marked first and finished on the next run; nobody is started or posted about twice | P3 T7 |
+| 175 | The worker was down for days, or starts at 11:00 | Older days are never replayed; today's run happens at once if the workday isn't over | P3 T7 |
+| 176 | A lead's email isn't in ALLOWED_RECIPIENTS | Research only: listed, never made a contact, emailed or put on the call list | P3 T7 |
+| 177 | Someone at a company opts out and we know a colleague | ALF starts nobody new there; people already in motion carry on unless the opt-out was for the company | P3 T7 |
+| 178 | A firm no, then a new trigger at the same company | It still rests the full 90 days; only a rest after silence ends early | P3 T7 |
+| 179 | A person stopped a contact or rejected their draft | ALF doesn't go around that decision to a colleague | P3 T7 |
+| 180 | A second person's trigger expires while the first is being emailed | They are kept as the next person to try, and the email claims no news | P3 T7 |
+| 181 | More good leads than the inboxes can carry, follow-ups included | The rest wait, are checked again, and go first tomorrow | P3 T7 |
+| 182 | Someone says stop on the phone and we have no email for them | The lead is dropped for good; a newer trigger never brings it back | P3 T7 |
+| 183 | `demo-day` is run where DATABASE_URL points at a server | Refused; it only uses its own local database | P3 T7 |
 
 ## Accepted for now
 

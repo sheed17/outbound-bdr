@@ -25,13 +25,39 @@ BAY_AREA = frozenset(
         "san anselmo|san bruno|san carlos|san francisco|san jose|san leandro|san lorenzo|san mateo|"
         "san pablo|san rafael|san ramon|santa clara|santa rosa|saratoga|sausalito|sebastopol|sonoma|"
         "south san francisco|st helena|stanford|suisun city|sunnyvale|tiburon|union city|vacaville|"
-        "vallejo|walnut creek|windsor|woodside|yountville"
+        "vallejo|walnut creek|windsor|woodside|yountville|"
+        # unincorporated places people write as their city
+        "alamo|bay point|blackhawk|crockett|diablo|discovery bay|el granada|el sobrante|emerald hills|"
+        "glen ellen|greenbrae|kensington|kentfield|kenwood|ladera|marin city|montara|moffett field|"
+        "moss beach|north fair oaks|point reyes station|rodeo|stinson beach|sunol"
     ).split("|")
 )
+_CITY_SHORT = {
+    "mt view": "mountain view",
+    "so san francisco": "south san francisco",
+    "s san francisco": "south san francisco",
+    "ssf": "south san francisco",
+    "e palo alto": "east palo alto",
+    "saint helena": "st helena",
+    "sf": "san francisco",
+}
+
+
+def normal_city(city: str | None) -> str:
+    """ "St. Helena", "Mt View" and "So. San Francisco" are the cities they abbreviate."""
+    words = " ".join(re.sub(r"[^a-z ]", " ", (city or "").lower().replace(".", "")).split())
+    return _CITY_SHORT.get(words, words)
+
 
 _OFFICE = re.compile(r"\boffices?\b", re.I)
 _BUILD_OUT = re.compile(
     r"tenant\s+improv|\bt\.?\s?i\.?\b|\boffices?\b|\bworkplace\b|conference\s+room|combine suites", re.I
+)
+# An explicit new office in the description beats a non-office existing use (relay 029).
+_NEW_OFFICE = re.compile(
+    r"(?<!home )\bnew\s+offices?\b|tenant\s+improvements?\s+for\s+(?:an?\s+)?(?:new\s+)?offices?\b|"
+    r"\bconver\w*\s+(?:\w+\s+){0,3}to\s+offices?\b|\boffice\s+(?:build[- ]?out|fit[- ]?out)\b",
+    re.I,
 )
 _HOME = re.compile(r"\bhome office\b|dwelling|\bresidential\b|\bapartments?\b|\bcondo", re.I)
 # Work on the building, not on a new office. Only a drop when nothing says build-out as well.
@@ -144,10 +170,9 @@ def is_candidate(signal: OfficeSignal, do_not_pitch: Iterable[str] = ()) -> tupl
     """(keep, why). A reason starting with "person:" is worth a person's look, never automatic outreach."""
     if signal.dead:
         return False, f"{signal.status}"
-    if (signal.city or "").strip().lower() not in BAY_AREA:
+    if normal_city(signal.city) not in BAY_AREA:
         return False, "outside the Bay Area"
-    name = normal_name(signal.company_name)
-    if name and any(name == normal_name(x) for x in do_not_pitch):
+    if on_do_not_pitch(signal.company_name, None, do_not_pitch):
         return False, "on the do-not-pitch list"
     if signal.kind == "registered":
         if why := _naics(signal, _DROP_NAICS):
@@ -162,6 +187,19 @@ def is_candidate(signal: OfficeSignal, do_not_pitch: Iterable[str] = ()) -> tupl
     return _permit(signal)
 
 
+def _domain(value: str) -> str:
+    return re.sub(r"^(?:https?://)?(?:www\.)?", "", value.strip().lower()).split("/")[0]
+
+
+def on_do_not_pitch(name: str | None, domain: str | None, do_not_pitch: Iterable[str]) -> bool:
+    """The list holds company names and domains. City records have no domain, so a domain entry can only
+    match once research knows the company's site (plan 3)."""
+    entries = [x for x in do_not_pitch if x and x.strip()]
+    names = {normal_name(x) for x in entries if "." not in x.strip()}
+    domains = {_domain(x) for x in entries if "." in x.strip()}
+    return bool((name and normal_name(name) in names) or (domain and _domain(domain) in domains))
+
+
 def _permit(s: OfficeSignal) -> tuple[bool, str]:
     uses = f"{s.existing_use or ''} {s.proposed_use or ''}"
     if s.proposed_use and not _WORKPLACE_USES.search(s.proposed_use):
@@ -170,7 +208,7 @@ def _permit(s: OfficeSignal) -> tuple[bool, str]:
         return False, "a home"
     if _HUMAN_USES.search(uses):
         return False, "person: school, health care or public building"
-    if s.existing_use and not _WORKPLACE_USES.search(uses):
+    if s.existing_use and not _WORKPLACE_USES.search(uses) and not _NEW_OFFICE.search(s.description):
         return False, f"not an office: {s.existing_use.strip().lower()}"
     if not (_OFFICE.search(uses) or _BUILD_OUT.search(s.description)):
         return False, "nothing says office"
@@ -196,9 +234,9 @@ def score(signals: Iterable[OfficeSignal]) -> int:
 
 
 def _keys(s: OfficeSignal) -> set[str]:
-    """What makes two records the same move: the same company in the same city, or the same suite. Never the
-    street address alone: a tower has many tenants."""
-    keys, city = set(), (s.city or "").lower()
+    """What makes two records the same move: the same record seen again (filed, then issued), the same
+    company in the same city, or the same suite. Never the street address alone: a tower has many tenants."""
+    keys, city = {f"id:{s.source}:{s.external_id}"}, normal_city(s.city)  # a record is itself
     if name := normal_name(s.company_name):
         keys.add(f"name:{name}|{city}")
     if (suite := suite_of(s)) and (street := normal_street(s.address)):
