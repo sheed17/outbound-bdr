@@ -129,3 +129,13 @@
 - HubSpot company records: the adapter links contacts, tasks, emails, deals and meetings to the contact only. Neither the contact nor the deal is linked to a HubSpot company record. Brewbird's process creates the deal from the contact and checks for an open deal at that office, so decide whether to find or create the company record (by domain) and link the contact and deal to it.
 - Contact owner: new contacts get no `hubspot_owner_id`. At Brewbird, RevOps assigns accounts to BDRs and workflow 5362753218 syncs owners. Decide whether the agent sets an owner on contacts it creates (its own `agent_owner_id`, the BDR, or none and leave it to RevOps).
 - 2026-12-30: "Not now" gets a call first (relay 015). A soft no, or interest with no question, from someone with a phone number pings their BDR (or the reply owner) at once. ALF's own answer waits `CALL_FIRST_MINUTES` (30) of working time, then follows the normal reply autonomy. "No answer" sends ALF straight to its answer; "I've got it" hands the conversation over. Clear questions, concerns and meetings are answered at once as before.
+- 2026-12-30: Account memory (plan 5, tasks 1 to 3, trimmed). Choices the plan left open:
+  - The model points at facts; code decides. A date is certain only when our own date reader and the model agree on it. Seasons, two dates in one sentence, or a date only the model sees go to a person.
+  - "Ends in June" means June 30 for a contract and June 1 for a move-in.
+  - A company note replaces what one person said on the same topic. A stated switch of vendor also ends the old vendor, setup and contract date.
+  - An email may use a call note's fact only when the note says they told us ("she said"). A teammate's own words are for people only.
+  - Comebacks are worked out fresh each business morning at 05:30, not scheduled ahead. They wait 14 days after we last spoke, allow one per company in 30 days, and lapse once the date has passed (30 days late for "check back", budgets and switches).
+  - A known date beats the 90-day comeback. After a firm no or a person's stop, a person is asked, never an automatic email.
+  - Any deal ALF made counts as open, because we don't read deal stages back from HubSpot yet.
+  - The 90 to 120 day comeback covers a soft no and never answered. Someone who asked a question and went quiet is not covered.
+  - Not built: HubSpot backfill, the Slack note box, referrals from a name in a note, and "when we hire an office manager".
