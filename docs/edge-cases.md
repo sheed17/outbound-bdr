@@ -203,6 +203,16 @@ How this system can break and what it must do instead. From a stress test of all
 | 165 | Someone booked unsubscribes | Permanent. No reminder or note; a person decides about the meeting | Meetings |
 | 166 | A no-show was booked by phone and there is no email thread | A person calls; no note is drafted | Meetings |
 | 167 | Nobody says if the meeting was held | One quiet line at 5:30 PM PT that day, with no ping | Meetings |
+| 168 | The worker dies between creating a contact and starting it, or the morning run is retried | The lead is marked first and finished on the next run; nobody is started or posted about twice | P3 T7 |
+| 169 | The worker was down for days, or starts at 11:00 | Older days are never replayed; today's run happens at once if the workday isn't over | P3 T7 |
+| 170 | A lead's email isn't in ALLOWED_RECIPIENTS | Research only: listed, never made a contact, emailed or put on the call list | P3 T7 |
+| 171 | Someone at a company opts out and we know a colleague | ALF starts nobody new there; people already in motion carry on unless the opt-out was for the company | P3 T7 |
+| 172 | A firm no, then a new trigger at the same company | It still rests the full 90 days; only a rest after silence ends early | P3 T7 |
+| 173 | A person stopped a contact or rejected their draft | ALF doesn't go around that decision to a colleague | P3 T7 |
+| 174 | A second person's trigger expires while the first is being emailed | They are kept as the next person to try, and the email claims no news | P3 T7 |
+| 175 | More good leads than the inboxes can carry, follow-ups included | The rest wait, are checked again, and go first tomorrow | P3 T7 |
+| 176 | Someone says stop on the phone and we have no email for them | The lead is dropped for good; a newer trigger never brings it back | P3 T7 |
+| 177 | `demo-day` is run where DATABASE_URL points at a server | Refused; it only uses its own local database | P3 T7 |
 
 ## Accepted for now
 

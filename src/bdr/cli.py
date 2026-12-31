@@ -308,6 +308,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     rf.add_argument("--days", type=int, default=14)
     rf.add_argument("--top", type=int, default=15)
+    sub.add_parser("demo-day", help="two simulated weeks of ALF's workday on fakes; sends nothing")
     args = parser.parse_args(argv)
     if args.command == "demo":
         print(demo(args.email))
@@ -318,6 +319,10 @@ def main(argv: list[str] | None = None) -> None:
         print(report)
         if not ok:
             sys.exit(1)
+    elif args.command == "demo-day":
+        from bdr.outbound.demo_day import demo_day
+
+        sys.exit(0 if demo_day(get_settings().database_url) else 1)
     elif args.command == "radar-fetch":
         print(radar_fetch(args.days, args.top))
     elif args.command == "hubspot-setup":

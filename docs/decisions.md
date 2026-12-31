@@ -112,6 +112,13 @@
 
 - 2026-12-30: Results (plan 4, Task 6, first part). Counts are contacts, per stage, in the period the stage happened. A rate uses only people emailed in that same period, and under 100 it shows counts and "too early". Interested means a meeting, question, objection or referral read with confidence of 0.75 or more. A booking counts once its time is confirmed and is credited to the trigger that existed when email 1 was drafted. A meeting booked by email that closes an open call task isn't counted as a call. Minutes to the first human action are clock minutes. Cost is model spend only. Meetings held and pipeline value are only in HubSpot. Nothing stored marks a contact as a test, so none are excluded; in proof mode every report says the recipients are our own inboxes.
 - 2026-12-30: Repeated edits (3 or more drafts) become suggestions with counts, found by plain code. Nothing changes itself. The weekly report posts Fridays at 16:00 Pacific with `WEEKLY_REPORT=on` (default off). A quiet Friday is skipped, and a report missed while the worker was down posts on the next business day, still about Friday's week. It is recorded before posting, so a crash can mean no post but never two.
+- 2026-12-30: ALF runs its own workday (plan 3 Task 7, plan 5 Task 4), behind `OUTBOUND_DAY` (off by default). 8:00 Pacific: next moves at companies in motion, then new companies, then the call list, then one Slack message. 17:00: one recap. The 6:00 to 7:00 research steps and the hot lane wait for the research engine. Choices the plans left open:
+  - An opt-out by one person means ALF starts nobody new at that company. A soft no does the same until the company has rested 90 days.
+  - A person already emailed isn't emailed again after the rest; only someone new is. Restarting the same person is comebacks (plan 5, Task 3).
+  - The routine call list no longer posts one Slack card per call. It's one line in the brief and the full list in Claude (`who_to_call`, `log_a_call`).
+  - Leads a rep adds by hand go to the top of the call list and never get a cold sequence, at any size.
+  - Plan 5's points are kept. One was added: 50 for someone we're already in a conversation with. Someone waiting on us always comes first, whatever the points.
+  - "Top" is 60 or more in the office. It gets two people on day one, the second only if the inboxes have room. The move-in and stacked-signal rules wait for research.
 
 ## Open, for John and Manit later (logged 2026-12-30, relay 021)
 

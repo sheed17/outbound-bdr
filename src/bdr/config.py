@@ -61,7 +61,8 @@ class Settings(BaseSettings):
     tavily_api_key: SecretStr = SecretStr("")
     radar_channel_id: str = ""
 
-    max_new_companies_per_day: int = 12
+    outbound_day: Literal["on", "off"] = "off"  # ALF runs its own workday: 8:00 start, 17:00 recap
+    max_new_companies_per_day: int = 12  # a ceiling, never a target
     apify_token: SecretStr = SecretStr("")
     apify_max_usd_per_run: float = 1
     apify_max_usd_per_day: float = 3

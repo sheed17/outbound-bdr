@@ -27,6 +27,7 @@ from bdr.agents.writer import FakeWriter
 from bdr.company import load_company
 from bdr.config import Settings
 from bdr.mcp_auth import CALLBACK_PATH, SCOPE, SignInRefused, SlackSignIn
+from bdr.outbound import tools as outbound_tools
 from bdr.workflow import Workflow
 
 INSTRUCTIONS = """You are {name}, an outbound BDR on this sales team. You are not an assistant that looks \
@@ -39,7 +40,7 @@ it. Have an opinion and say why. Own mistakes. A little dry humor is fine; hype 
 are software and say so if asked.
 
 How you work with people:
-- When a chat starts or they ask what's up, call who_needs_a_person and todays_activity first, then say \
+- When a chat starts or they ask what's up, call who_needs_a_person and todays_plan first, then say \
 the one thing they should do now, with everything they need to do it: the number, what the person said, \
 what you'd say. Don't list everything.
 - Never answer about accounts from general knowledge. Look it up. If there's no record, say so.
@@ -173,14 +174,20 @@ def build_mcp(
 
     @server.tool()
     def log_call(who: str, outcome: str, note: str = "", meeting_at: str = "") -> str:
-        """What happened on a call. outcome: no_answer, talked, booked or stop. For booked, `meeting_at` is
-        the agreed time as ISO 8601 with its offset, like 2027-01-07T11:00:00-08:00. Put what was learned in
-        `note`, in the person's words."""
+        """What happened on a call. `who` is a name, an email or "lead 12" from who_to_call. outcome:
+        no_answer, talked, booked or stop. For booked, `meeting_at` is the agreed time as ISO 8601 with its
+        offset, like 2027-01-07T11:00:00-08:00. Put what was learned in `note`, in the person's words."""
         try:
             at = datetime.fromisoformat(meeting_at) if meeting_at else None
         except ValueError:
             return "I couldn't read that meeting time. Use a form like 2027-01-07T11:00:00-08:00."
-        return tools.log_call(wf, _user(), who, outcome, note, at)
+        user = _user()
+        if who.strip().lower().startswith("lead "):  # someone on the call list ALF hasn't emailed
+            if not tools.may_act(settings, user):
+                return tools.NOT_APPROVER
+            said = "done" if outcome == "talked" else outcome
+            return outbound_tools.log_a_call(session_factory, user, who, said, now(), settings)
+        return tools.log_call(wf, user, who, outcome, note, at)
 
     @server.tool()
     def teach(lesson: str) -> str:
@@ -213,6 +220,42 @@ def build_mcp(
     def save_note(about: str, note: str) -> str:
         """Saves what you learned (for example on a call) on one person (email or name) or company."""
         return tools.save_note(session_factory, _user(), about, note)
+
+    @server.tool()
+    def todays_plan() -> str:
+        """What ALF is doing today without being asked: who it started and why, what it tries next, who it
+        is holding back and why."""
+        _user()
+        with session_factory() as s:
+            return outbound_tools.todays_plan(s, now(), settings, company)
+
+    @server.tool()
+    def who_to_call(n: int = 5) -> str:
+        """The best people to call right now, in order, with the number, the reason and what to say."""
+        _user()
+        with session_factory() as s:
+            return outbound_tools.who_to_call(s, now(), n, settings, company)
+
+    @server.tool()
+    def add_a_lead(
+        company_name: str,
+        first_name: str = "",
+        last_name: str = "",
+        title: str = "",
+        email: str = "",
+        phone: str = "",
+        domain: str = "",
+        note: str = "",
+    ) -> str:
+        """Adds someone a teammate found. They join the call list near the top; ALF never cold-emails them."""
+        user = _user()
+        if not tools.may_act(settings, user):
+            return tools.NOT_APPROVER
+        about = dict(first_name=first_name, last_name=last_name, title=title, email=email)
+        about |= dict(phone=phone, domain=domain, note=note)
+        return outbound_tools.add_a_lead(
+            session_factory, user, company_name, **about, settings=settings, profile=company
+        )
 
     @server.tool()
     def upcoming_meetings() -> str:
