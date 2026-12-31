@@ -117,6 +117,10 @@ def email_text(message) -> str:
     return f"Subject: {message.subject or ''}\n\n{message.body or ''}"
 
 
+def _what(message) -> str:
+    return f"Email {message.step}" if message.step else "Meeting reminder"
+
+
 def md(text: str) -> dict:
     return {"type": "section", "text": {"type": "mrkdwn", "text": _cut(text)}}
 
@@ -178,7 +182,7 @@ def approval_blocks(message, contact, trigger, company_name: str = "") -> list[d
     sender = getattr(contact, "sender", None)
     inbox = f" · from {esc(sender)}" if sender else ""
     return [
-        md(f"*Email {message.step}* to {_who(contact, company_name)} ({esc(contact.email)}){inbox}"),
+        md(f"*{_what(message)}* to {_who(contact, company_name)} ({esc(contact.email)}){inbox}"),
         _why_line(trigger),
         plain(email_text(message)),
         actions(
@@ -428,7 +432,7 @@ class SlackChat:
     def post_approval(self, message, contact, trigger, thread=(), company_name="", call=None) -> None:
         if message.answers_message_id is None:
             self._post(
-                f"Email {message.step} for {contact.email} needs approval",
+                f"{_what(message)} for {contact.email} needs approval",
                 approval_blocks(message, contact, trigger, company_name),
             )
             return

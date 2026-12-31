@@ -144,3 +144,10 @@
   - Any deal ALF made counts as open, because we don't read deal stages back from HubSpot yet.
   - The 90 to 120 day comeback covers a soft no and never answered. Someone who asked a question and went quiet is not covered.
   - Not built: HubSpot backfill, the Slack note box, referrals from a name in a note, and "when we hire an office manager".
+
+- 2026-12-30: Meetings are looked after until they are held (plan 4 Task 3 and Task 4 Step 1c). One `meetings` row is one calendar event. A move keeps the event and the row; booking again after a loss makes a new round with a new event (Google never takes a deleted event's id again) under the same deal, whose one HubSpot meeting is updated (`hs_meeting_start_time`, `hs_meeting_outcome`).
+- 2026-12-30: Moving or cancelling follows the `booking` autonomy level, because Google emails the guests about it. On `approve` the calendar changes when a person approves the answer, and the BDR is pinged as soon as they ask. On `auto` a move needs `sure_enough_to_book`, and a cancel needs `reply=auto` too and the reader itself saying "cancel" at 90% or more.
+- 2026-12-30: The reminder is fixed wording (`meeting_reminder` in the company file), at 10:00 PT the business day before, on the `follow_up` autonomy level and counted in the daily cap. None is sent for a meeting under 24 hours ahead, or when that business day's sending window has closed. If nobody approves it, it is dropped 2 hours before the meeting.
+- 2026-12-30: The rebooking note after a no-show, decline or deleted event is written in working hours. It goes by itself on `reply=auto`, because nothing of theirs is being interpreted. A declined event stays on the calendar until a new one is booked, then it is removed.
+- 2026-12-30: An event the calendar has no record of (404) is not treated as deleted, so a wrong calendar setting can't send notes to everyone booked. A person is told once a day.
+- 2026-12-30: The reply reader has a new field, `meeting_change` (move, cancel or empty). Its prompt changed, so the reader evals must be run again before this deploys. Code word checks back it up on `approve`.

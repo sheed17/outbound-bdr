@@ -507,3 +507,24 @@ def test_setup_makes_the_credit_fields_with_the_bdrs_as_choices(hs):
     made = {json.loads(c.request.content)["name"]: json.loads(c.request.content) for c in props.calls}
     assert [o["value"] for o in made["bdr"]["options"]] == ["Rasheed Samady"]
     assert made["alf_sourced"]["type"] == "bool" and made["alf_trigger"]["type"] == "string"
+
+
+def test_a_moved_or_finished_meeting_updates_the_one_already_made(hs):
+    search = hs.post("/crm/objects/2026-09/meetings/search").respond(
+        json={"total": 1, "results": [{"id": "meet-1"}]}
+    )
+    patch = hs.patch("/crm/objects/2026-09/meetings/meet-1").respond(json={"id": "meet-1"})
+    crm().update_meeting("crm_deal:1:1", datetime(2027, 2, 11, 18, tzinfo=UTC), "NO_SHOW")
+    assert "crm_deal:1:1:meeting" in search.calls[0].request.content.decode()
+    assert json.loads(patch.calls[0].request.content)["properties"] == {
+        "hs_timestamp": "2027-02-11T18:00:00.000Z",
+        "hs_meeting_start_time": "2027-02-11T18:00:00.000Z",
+        "hs_meeting_end_time": "2027-02-11T18:30:00.000Z",
+        "hs_meeting_outcome": "NO_SHOW",
+    }
+
+
+def test_a_meeting_hubspot_cannot_find_is_never_made_again(hs):
+    hs.post("/crm/objects/2026-09/meetings/search").respond(json={"total": 0, "results": []})
+    with pytest.raises(RuntimeError, match="no meeting"):
+        crm().update_meeting("crm_deal:1:1", datetime(2027, 2, 11, 18, tzinfo=UTC), "COMPLETED")

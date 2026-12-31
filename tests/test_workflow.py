@@ -223,7 +223,7 @@ def test_happy_path_books_a_meeting(wf):
     wf.run()
     assert wf.get(cid).state is State.BOOKED
     assert len(wf.crm.deals) == 1
-    assert wf.pending_jobs(contact_id=cid) == []
+    assert {j.kind for j in wf.pending_jobs(contact_id=cid)} == {"meeting_reminder", "meeting_ask"}
 
 
 def test_four_unanswered_emails_then_ended(wf):

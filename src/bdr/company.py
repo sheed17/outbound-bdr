@@ -74,6 +74,12 @@ class CompanyProfile(BaseModel):
     account_executive_name: str = ""  # shown on the team post; the address is used when empty
     meeting_minutes: int = 30
     meeting_title: str = "{company} | {us}"  # the calendar event title
+    # The email the business day before a meeting: {first_name}, {when} (with PT), {ae}, {platform}.
+    meeting_reminder: str = (
+        "Hey {first_name},\n\nLooking forward to talking on {when}. You'll be meeting with {ae}, who can "
+        "walk you through everything and answer your questions. It's on {platform}, and the link is in your "
+        "invite.\n\nIf something came up, just reply here and we'll find a better time."
+    )
     # BDRs who take credit for ALF's deals, in turn when nobody owns the account (locked 2026-12-30).
     # `value` is what the deal's `bdr` field holds; `owner_id` is their HubSpot owner id.
     bdrs: list[Bdr] = []
