@@ -21,6 +21,7 @@ from bdr.company import load_company
 from bdr.config import Settings, get_settings
 from bdr.db import get_session_factory
 from bdr.jobs import Handler, run_due_jobs
+from bdr.outbound.schedule import ensure_outbound_schedule, outbound_handlers
 from bdr.slack import chat_action_handlers
 from bdr.workflow import Workflow
 
@@ -56,7 +57,8 @@ def build_handlers(
     calendar = calendar_for(settings, company, mailer, chat, now or datetime.now(UTC))
     wf = Workflow(factory, mailer, crm, chat, writer, reader, settings, calendar=calendar)
     wf.ensure_schedules(now)
-    return {**wf.handlers(), **chat_action_handlers(wf, chat)}
+    ensure_outbound_schedule(wf, settings, now)
+    return {**wf.handlers(), **chat_action_handlers(wf, chat), **outbound_handlers(wf, settings)}
 
 
 def calendar_for(settings, company, mailer, chat, now: datetime, client=None):
