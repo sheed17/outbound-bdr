@@ -85,7 +85,6 @@ def test_curly_quotes_and_line_breaks_still_match():
     [
         ("Maybe summer?", "summer"),
         ("I think it ends in June.", "ends in June"),
-        ("It ends in June, haha, who knows.", "ends in June"),
         ("If we get funding the contract ends in June.", "contract ends in June"),
     ],
 )
@@ -181,3 +180,22 @@ def test_the_reader_model_gets_the_message_as_fenced_data():
 def test_a_refusal_remembers_nothing():
     llm = Llm(ModelRefused("refusal"))
     assert ClaudeExtractor(llm, SimpleNamespace(reader_model="m")).extract(source("hi")) == []
+
+
+@pytest.mark.parametrize("quote", ["until March", "Try me then", "Try me then."])
+def test_nothing_is_kept_from_around_a_private_reason(quote):
+    text = "I'm out for surgery until March. Try me then."
+    assert one("check_back", "Come back in March", quote, date(2027, 3, 1), src=source(text)) is None
+
+
+def test_a_business_fact_beside_a_private_one_is_kept():
+    src = source("My daughter is sick today. Our contract ends in June.")
+    item = one("contract_end", "Our contract ends in June", day=date(2027, 6, 1), src=src)
+    assert item.event_date == date(2027, 6, 30)
+
+
+@pytest.mark.parametrize(
+    "text", ["Our contract ends when pigs fly, haha.", "It ends in June, haha, who knows."]
+)
+def test_a_joke_is_not_a_memory(text):
+    assert one("contract_end", text, day=date(2027, 6, 1)) is None

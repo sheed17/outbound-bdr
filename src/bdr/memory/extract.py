@@ -153,6 +153,7 @@ GUESS = re.compile(
     r"|if (?!you\b))",
     re.I,
 )
+JOKE = re.compile(r"\b(?:haha\w*|lol|lmao|jk|joking|kidding|when pigs fly|when hell freezes)\b", re.I)
 THEY_SAID = re.compile(
     r"\b(?:said|says|told|mentioned|confirmed|shared|explained|asked|wants? us|according to)\b", re.I
 )
@@ -177,6 +178,7 @@ def _sentence(quote: str, text: str) -> str | None:
 def check(found: list[Found], source: Source) -> list[MemoryItem]:
     """Keeps only what the source really says, and marks what is not certain."""
     text = _plain(source.text)
+    personal = bool(PRIVATE.search(text))
     known = f"{text}\n{source.company_name}\n{source.contact_name}"
     out = []
     for f in found:
@@ -187,7 +189,9 @@ def check(found: list[Found], source: Source) -> list[MemoryItem]:
         fact = _plain(f.text)[:MAX_TEXT]
         if not fact or unsupported_details(f". {fact}", known):  # a name or number they never gave
             fact = quote[:MAX_TEXT]
-        if any(rx.search(x) for rx in (PRIVATE, INSTRUCTION) for x in (quote, fact)):
+        if any(rx.search(x) for rx in (PRIVATE, INSTRUCTION) for x in (sentence, fact)) or JOKE.search(
+            sentence
+        ):
             continue
         asks = "?" in quote and f.topic != "check_back"  # "could you try me in March?" is a clear answer
         certain = f.certain and source.sure_who and not GUESS.search(sentence) and not asks
@@ -201,6 +205,8 @@ def check(found: list[Found], source: Source) -> list[MemoryItem]:
                 agreed = f.event_date is not None or f.topic == "just_switched"
                 certain = certain and agreed and not when.vague
             elif f.topic != "just_switched":  # a date only the model sees is a guess
+                if personal:  # "I'm out for surgery until March. Try me then.": the date is part of it
+                    continue
                 day, certain = f.event_date, False
         direct = source.source_type == "reply" or (f.told_us_directly and bool(THEY_SAID.search(sentence)))
         out.append(
