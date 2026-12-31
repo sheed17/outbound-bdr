@@ -176,6 +176,8 @@ How this system can break and what it must do instead. From a stress test of all
 | 133 | ALF goes live where HubSpot already posts each deal to the team channel | ALF never posts a second; it only sets the deal fields | Slack log |
 | 134 | The worker restarts and a log job runs again | One line per event (deduped per email, reply and booking) | Slack log |
 | 131 | A note names more than one person or company | Not saved; ALF asks which one | MCP v1 |
+| 141 | A meeting booked by email closes an open call task | Not counted as a call or as a meeting from a call | P4 T6 |
+| 142 | The worker is down at the Friday report time, or Friday is a quiet day | Posted on the next business day about Friday's week; a quiet Friday is skipped | P4 T6 |
 
 ## Accepted for now
 
