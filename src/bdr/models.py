@@ -256,6 +256,7 @@ class RadarItem(_Row, Base):
     day: Mapped[date] = mapped_column(Date)
     key: Mapped[str] = mapped_column(String(200))  # the candidate's first merge key
     keys: Mapped[list[str]] = mapped_column(Json, default=list)  # every merge key: a later record joins it
+    sources: Mapped[list[str]] = mapped_column(Json, default=list)  # the feeds it came from
     company_name: Mapped[str | None] = mapped_column(String(200))
     address: Mapped[str | None] = mapped_column(String(300))
     city: Mapped[str | None] = mapped_column(String(100))
@@ -270,3 +271,39 @@ class RadarItem(_Row, Base):
     source_urls: Mapped[list[str]] = mapped_column(Json, default=list)
     verdict: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)
     problems: Mapped[list[str]] = mapped_column(Json, default=list)
+
+
+class RadarRating(_Row, Base):
+    """One person's verdict on one radar item. A second click replaces the first."""
+
+    __tablename__ = "radar_ratings"
+    __table_args__ = (UniqueConstraint("item_id", "rater", name="uq_radar_ratings_item_rater"),)
+    item_id: Mapped[int] = mapped_column(ForeignKey("radar_items.id", ondelete="CASCADE"))
+    rater: Mapped[str] = mapped_column(String(32))  # their Slack user id
+    good: Mapped[bool] = mapped_column(Boolean)
+    reason: Mapped[str | None] = mapped_column(String(32))  # why not, from REASONS
+    rated_at: Mapped[datetime] = mapped_column(Utc)
+
+
+class ApiCall(_Row, Base):
+    """One paid Apify run. `cost_usd` holds the run's cap until it ends, then what it really cost, so the
+    day's and month's spend always includes runs still going."""
+
+    __tablename__ = "api_calls"
+    actor: Mapped[str] = mapped_column(String(100))
+    input_hash: Mapped[str] = mapped_column(String(64), index=True)
+    status: Mapped[str] = mapped_column(
+        String(16)
+    )  # running, succeeded, failed, aborted, timed_out, unsure, ...
+    run_id: Mapped[str | None] = mapped_column(String(40))
+    items: Mapped[int] = mapped_column(Integer, default=0)
+    cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
+
+
+class ApiCache(_Row, Base):
+    """A paid result kept for reuse: companies 30 days, people 14, verified emails 30. Never an empty one."""
+
+    __tablename__ = "api_cache"
+    key: Mapped[str] = mapped_column(String(64), unique=True)
+    payload: Mapped[Any] = mapped_column(Json)
+    expires_at: Mapped[datetime] = mapped_column(Utc)

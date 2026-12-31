@@ -3,10 +3,10 @@
 Read-only: nothing here makes a contact or an email. At most 15 items a day and 30 searches a run. A feed
 that is down or looks stale is named in the post. A rerun on the same day searches and posts nothing."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from datetime import UTC, date, datetime, time, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -15,14 +15,15 @@ from bdr.agents.llm import ModelError, ModelRefused
 from bdr.clock import PT, is_business_day
 from bdr.config import Settings
 from bdr.jobs import Handler, Reschedule, ServiceDown, enqueue
-from bdr.models import ExternalRef, RadarItem
+from bdr.models import ExternalRef, RadarItem, RawRecord
 from bdr.radar.evidence import search_evidence
-from bdr.radar.feeds import Feed, default_since, ingest
-from bdr.radar.filter import Candidate, _keys, is_candidate, merge
+from bdr.radar.feeds import Feed, OfficeSignal, default_since, ingest
+from bdr.radar.filter import Candidate, _keys, is_candidate, merge, normal_city, normal_name
 from bdr.radar.judge import Judge, Judged, judge
 
 MAX_ITEMS = 15
 KNOWN_FOR = timedelta(days=180)
+RETRY_FOR = timedelta(days=30)  # an unchecked item is judged again this long, when search is on
 LABEL = {
     "opening": "opening",
     "move": "moving",
@@ -59,9 +60,40 @@ def _keys_of(c: Candidate) -> set[str]:
     return set().union(*(_keys(s) for s in c.signals))
 
 
-def _known_keys(session: Session, today: date) -> set[str]:
-    rows = session.scalars(select(RadarItem.keys).where(RadarItem.day >= today - KNOWN_FOR))
-    return {k for keys in rows for k in keys}
+def _found_key(c: Candidate, j: Judged) -> str | None:
+    name = normal_name(j.company_name)
+    return f"name:{name}|{normal_city(c.city)}" if name and j.checked else None
+
+
+def _past(session: Session, today: date) -> tuple[set[str], list[set[str]]]:
+    """What earlier digests did: keys judged on evidence (known for 180 days), and the key sets of items
+    listed as not checked in the last 30 days, which may be judged again (relay 036)."""
+    rows = session.execute(
+        select(RadarItem.keys, RadarItem.checked, RadarItem.day).where(
+            RadarItem.day >= today - KNOWN_FOR, RadarItem.day < today
+        )
+    ).all()
+    checked = {k for keys, done, _ in rows if done for k in keys}
+    waiting = [set(keys) for keys, done, day in rows if not done and day >= today - RETRY_FOR]
+    return checked, [keys for keys in waiting if not keys & checked]
+
+
+def _rebuilt(session: Session, key_sets: list[set[str]]) -> list[OfficeSignal]:
+    """The stored city records behind earlier unchecked items, as signals again."""
+    wanted = {tuple(k.split(":", 2)[1:]) for keys in key_sets for k in keys if k.startswith("id:")}
+    if not wanted:
+        return []
+    rows = session.scalars(
+        select(RawRecord).where(tuple_(RawRecord.source, RawRecord.external_id).in_(sorted(wanted)))
+    )
+    names = {f.name for f in fields(OfficeSignal)}
+    out = []
+    for r in rows:
+        p = {k: v for k, v in (r.payload or {}).items() if k in names}
+        for k in ("event_date", "person_started_on"):
+            p[k] = date.fromisoformat(p[k]) if p.get(k) else None
+        out.append(OfficeSignal(**p))
+    return out
 
 
 def run_radar(
@@ -91,12 +123,19 @@ def run_radar(
         if hasattr(feed, "crowded_addresses"):
             shared += feed.crowded_addresses()  # mail drops and coworking
 
-    kept = [s for s in signals if is_candidate(s, do_not_pitch)[0]]
-    known = _known_keys(session, today)
-    fresh = [
-        c for c in merge(kept, shared_addresses=shared)
-        if not c.registration_only and not (_keys_of(c) & known)
-    ]  # fmt: skip
+    def worth_judging(found: list[OfficeSignal]) -> list[Candidate]:
+        kept = [s for s in found if is_candidate(s, do_not_pitch)[0]]
+        return [
+            c for c in merge(kept, shared_addresses=shared)
+            if not c.registration_only and not (_keys_of(c) & checked)
+        ]  # fmt: skip
+
+    checked, waiting = _past(session, today)
+    fresh = worth_judging(signals)
+    if search is not None:  # earlier unchecked items, after today's own, while searches last
+        have = set().union(*map(_keys_of, fresh)) if fresh else set()
+        fresh += worth_judging(_rebuilt(session, [keys for keys in waiting if not keys & have]))
+    seen_before = set().union(*waiting) if waiting else set()
 
     searching, judging = search is not None, True
     if not searching:
@@ -106,7 +145,7 @@ def run_radar(
         web: list[Source] = []
         if searching:
             try:
-                web = search_evidence(search, c)
+                web = search_evidence(search, c, today)
             except SearchCapReached:
                 searching = False
                 notes.append(f"Search stopped at the {search.cap}-search cap; the rest are not checked.")
@@ -122,17 +161,27 @@ def run_radar(
             judging = False  # the model is unavailable or capped: the rest are listed as not checked
             notes.append(f"The judge stopped ({type(e).__name__}); the rest are not checked.")
             j = judge(c, [], model, today)
+        if not j.checked and _keys_of(c) & seen_before:
+            continue  # listed as not checked before: never posted or stored twice
         judged.append((c, j))
 
+    ids: dict[int, int] = {}
+    named: set[str] = set()
     for c, j in judged:
-        keys = sorted(_keys_of(c))
-        session.execute(
+        found = _found_key(c, j)  # the tenant the judge found joins the merge keys
+        keys = sorted(_keys_of(c) | ({found} if found else set()))
+        if found and found in named:  # a second permit for the same company today: stored, posted once
+            j.shown = j.actionable = False
+            j.problems.append("same company as another item today")
+        named |= {found} if found else set()
+        ids[id(c)] = session.scalar(
             insert(RadarItem)
             .values(
                 created_at=datetime.now(UTC),
                 day=today,
                 key=keys[0],
                 keys=keys,
+                sources=sorted({s.source for s in c.signals}),
                 company_name=j.company_name,
                 address=c.address,
                 city=c.city,
@@ -149,6 +198,7 @@ def run_radar(
                 problems=j.problems,
             )
             .on_conflict_do_nothing(constraint="uq_radar_items_day_key")
+            .returning(RadarItem.id)
         )
 
     shown = sorted(
@@ -156,8 +206,10 @@ def run_radar(
         key=lambda x: (not x[1].actionable, x[1].wake_on is not None, -x[0].score),
     )[:MAX_ITEMS]
     text = _text(today, shown, down, suspect, notes)
+    items = [{"id": ids[id(c)], "line": _line(c, j)} for c, j in shown if ids.get(id(c))]
     session.add(ExternalRef(key=done_key, external_id=str(len(shown)), created_at=datetime.now(UTC)))
-    enqueue(session, "radar_post", {"text": text, "day": today.isoformat()}, dedupe_key=f"radar_post:{today}")
+    payload = {"text": text, "items": items, "day": today.isoformat()}
+    enqueue(session, "radar_post", payload, dedupe_key=f"radar_post:{today}")
     return DigestResult(text, len(shown), len(judged), down, suspect, notes)
 
 
@@ -209,8 +261,11 @@ def ensure_radar_schedule(sf, settings: Settings, now: datetime | None = None) -
     """At startup: today's digest (at once when it's past 7:00 on a weekday), else the next weekday's."""
     if settings.radar_digest != "on":
         return
+    from bdr.radar.ratings import ensure_ratings_schedule
+
     now = now or datetime.now(UTC)
     _schedule(sf, settings, now.astimezone(PT).date(), now)
+    ensure_ratings_schedule(sf, settings, now)
 
 
 def radar_handlers(sf, chat, settings: Settings, make_parts, clock=None) -> dict[str, Handler]:
@@ -231,7 +286,13 @@ def radar_handlers(sf, chat, settings: Settings, make_parts, clock=None) -> dict
         with sf.begin() as s:
             run_radar(s, settings, do_not_pitch, feeds, search, model, today)
 
-    return {"radar_digest": digest, "radar_post": lambda p: chat.post_radar(p["text"])}
+    from bdr.radar.ratings import week_handler
+
+    return {
+        "radar_digest": digest,
+        "radar_post": lambda p: chat.post_radar(p["text"], p.get("items", [])),
+        "radar_week": week_handler(sf, settings, clock),
+    }
 
 
 def real_parts(llm, settings: Settings, company):

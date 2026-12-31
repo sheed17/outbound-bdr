@@ -116,3 +116,17 @@ def test_the_city_record_is_a_source_the_judge_may_quote():
     )
     j, _ = run(c, v)
     assert j.actionable
+
+
+def test_evidence_is_dated_news_from_the_last_90_days():
+    from bdr.radar.evidence import search_evidence
+
+    class Spy:
+        def search(self, query, **kw):
+            self.query, self.kw = query, kw
+            return []
+
+    spy = Spy()
+    search_evidence(spy, candidate(), TODAY)
+    assert spy.query == '"Acme Robotics Inc" new office San Francisco'
+    assert spy.kw == {"topic": "news", "since": TODAY - timedelta(days=90)}

@@ -16,6 +16,7 @@ from bdr.company import load_company
 from bdr.config import Settings
 from bdr.jobs import enqueue
 from bdr.models import Approval, Flag, Message
+from bdr.radar.ratings import register_radar_actions
 from bdr.rules import body_without_footer, copy_problems, ending, with_footer
 
 log = logging.getLogger(__name__)
@@ -83,6 +84,7 @@ def build_bolt_app(settings: Settings, session_factory: sessionmaker[Session], c
 
     for action_id in MESSAGE_BUTTONS + CONTACT_BUTTONS:
         bolt.action(action_id)(clicked(action_id))
+    register_radar_actions(bolt, session_factory, slack)  # the radar's rating buttons (plan 2 Task 4)
 
     @bolt.action(
         "open_deal"

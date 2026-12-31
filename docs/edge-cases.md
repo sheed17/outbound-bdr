@@ -134,6 +134,13 @@ How this system can break and what it must do instead. From a stress test of all
 | 185 | The judge cites a page we never gave it, or misquotes one | Rejected by code and not posted; stored with the reason | P2 T3 |
 | 186 | The web search key is missing, wrong, capped or down | The digest still posts from city records and says the search is off or stopped | P2 T3 |
 | 187 | The same move comes back in a later permit (filed, then issued) | Not posted again within 180 days of its first digest | P2 T3 |
+| 188 | Someone rates an item twice, or two people disagree | One rating per person per item, the latest wins; the summary counts each person's | P2 T4 |
+| 189 | Few ratings, or ratings from one day only | The summary says "Not yet" until 30 rated items over 5 working days; no go or no-go before that | P2 T4 |
+| 190 | An item was listed "not checked" (no key, cap reached, Tavily or the judge down) | Judged again from its stored record on later days for 30 days while search is on; posted only once it is checked | P2 T3 |
+| 191 | Starting an Apify run times out, so we can't tell if it started | Counted at its cap, never started again for that input until a person checks; one alert | P3 T1 |
+| 192 | The worker dies while an Apify run is going | The next try resumes polling that run instead of starting a second | P3 T1 |
+| 193 | An Apify actor asks for full access to our account | Every run is forced to limited permissions; full access is never granted by code | P3 T1 |
+| 194 | Two workers start paid runs at once near the cap | Each run's cap is reserved under a lock first, so together they can't pass it | P3 T1 |
 
 ## People and rules
 
