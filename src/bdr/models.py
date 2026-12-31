@@ -283,3 +283,27 @@ class RadarRating(_Row, Base):
     good: Mapped[bool] = mapped_column(Boolean)
     reason: Mapped[str | None] = mapped_column(String(32))  # why not, from REASONS
     rated_at: Mapped[datetime] = mapped_column(Utc)
+
+
+class ApiCall(_Row, Base):
+    """One paid Apify run. `cost_usd` holds the run's cap until it ends, then what it really cost, so the
+    day's and month's spend always includes runs still going."""
+
+    __tablename__ = "api_calls"
+    actor: Mapped[str] = mapped_column(String(100))
+    input_hash: Mapped[str] = mapped_column(String(64), index=True)
+    status: Mapped[str] = mapped_column(
+        String(16)
+    )  # running, succeeded, failed, aborted, timed_out, unsure, ...
+    run_id: Mapped[str | None] = mapped_column(String(40))
+    items: Mapped[int] = mapped_column(Integer, default=0)
+    cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
+
+
+class ApiCache(_Row, Base):
+    """A paid result kept for reuse: companies 30 days, people 14, verified emails 30. Never an empty one."""
+
+    __tablename__ = "api_cache"
+    key: Mapped[str] = mapped_column(String(64), unique=True)
+    payload: Mapped[Any] = mapped_column(Json)
+    expires_at: Mapped[datetime] = mapped_column(Utc)

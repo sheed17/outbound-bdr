@@ -27,7 +27,7 @@ claude
 | Task 8 | A free HubSpot account, a developer test account inside it, and a service key in the test account (see below) | Free |
 | Task 9 | Google Workspace trial with two inboxes on two domains (see below) | 14-day trial, then about $7 to $8.40 per inbox a month; domains about $13 a year each |
 | Plan 2 | Tavily key (`TAVILY_API_KEY`, from app.tavily.com; a daily run uses at most 30 basic searches, 1 credit each, so about 650 a month), Socrata app token | Free |
-| Plan 3 | One Apify account and token, paid plan with a monthly limit. It covers all LinkedIn data and the email verifier | Capped at $60 a month in the app |
+| Plan 3 | One Apify account and token (`APIFY_TOKEN`), paid plan with a monthly limit. It covers all LinkedIn data and the email verifier. ALF runs every actor with limited permissions; never approve an actor's request for full account access | Capped at $1 a run, $3 a day and $60 a month in the app (`APIFY_MAX_USD_PER_RUN`, `_PER_DAY`, `_PER_MONTH`) |
 | Plan 4 | Google Calendar access, Sentry, warmed domains. For the real thing: HubSpot access from Manit and John's written approval | Sentry has a free tier |
 
 Plan 5 needs no new accounts. Tasks 1 to 5 of it can be built before plan 4, while you wait for approvals.
