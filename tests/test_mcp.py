@@ -74,8 +74,8 @@ def test_look_up_says_when_there_is_no_record(h):
 def test_who_needs_a_person_lists_drafts_and_calls(h):
     booked_story(h)
     with h.sf() as s:
-        out = tools.who_needs_a_person(s, h.clock.now)
-    assert "✍️ Dana, Northlake: reply waiting for approval" in out
+        out = tools.who_needs_a_person(s, h.clock.now, h.wf.company)
+    assert "Dana, Northlake, waiting 0 min" in out and "They wants to meet" not in out
     assert "📞 Call Dana, Northlake at +14155550100: interested reply" in out
 
 
@@ -381,6 +381,16 @@ def test_every_tool_is_listed():
         "pause_sending",
         "resume_sending",
         "save_note",
+        "send_draft",
+        "rewrite_draft",
+        "drop_draft",
+        "take_over",
+        "hand_back",
+        "stop_contacting",
+        "log_call",
+        "teach",
+        "lessons",
+        "forget_lesson",
     }
     assert datetime.now(UTC)
 

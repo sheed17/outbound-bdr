@@ -27,6 +27,7 @@ class Chat(Protocol):
         self, contact, reason: str, text: str
     ) -> None: ...  # Interested, Not now, Stop, ...
     def post_alert(self, text: str) -> None: ...
+    def post_ping(self, text: str) -> None: ...  # our own words only; mentions work
     def post_log(self, line: str, details: str = "") -> None: ...
     def post_team(self, text: str, blocks: list[dict]) -> None: ...
     def finish_card(self, channel: str, ts: str, text: str, blocks: list | None = None) -> None: ...
@@ -41,6 +42,7 @@ class FakeChat:
         self.booking_cards: list[tuple[str, object, str]] = []
         self.decision_cards: list[tuple[str, str, str]] = []
         self.alerts: list[str] = []
+        self.pings: list[str] = []
         self.finished: list[tuple[str, str, str]] = []
         self.told: list[tuple[str, str]] = []
         self.in_thread: list[tuple[str, str, str]] = []
@@ -70,6 +72,9 @@ class FakeChat:
 
     def post_alert(self, text) -> None:
         self.alerts.append(text)
+
+    def post_ping(self, text) -> None:
+        self.pings.append(text)
 
     def post_log(self, line, details="") -> None:
         self.logs.append((line, details))
@@ -332,6 +337,25 @@ def reply_blocks(message, contact, thread, company_name: str = "", company=None)
     ]
 
 
+def reply_ping_blocks(message, contact, thread, owner: str, company_name: str = "", company=None) -> list:
+    """The short version: who, what they said, and the one or two things worth a click here. The draft is
+    in the thread, and everything else happens in Claude."""
+    theirs = next((x for x in thread if x.id == message.answers_message_id), None)
+    book_at = getattr(message, "book_at", None)
+    ping = f"<@{owner}> " if owner else ""
+    phone = f" · {esc(contact.phone)}" if contact.phone else ""
+    return [
+        md(f"{ping}{_kind_line(_read_of(theirs))}: {_who(contact, company_name)}{phone}"),
+        plain(f"\u201c{_cut(_their_words(theirs.body if theirs else '', company), 400)}\u201d"),
+        *([note(f"📅 {when_text(book_at)} is free. Sending books it.")] if book_at else []),
+        actions(
+            button("Send and book" if book_at else "Send my answer", "approve", message.id, "primary"),
+            button("I'll take it", "handle_myself", message.id),
+        ),
+        note("My answer is in the thread. To change it, tell me in Claude."),
+    ]
+
+
 def reply_thread_blocks(message, contact, trigger, thread, owner: str, company=None) -> list[dict]:
     """Under the reply card: who owns it, the inbox, why we wrote, and every email so far."""
     earlier = [x for x in thread if x.id != message.answers_message_id]
@@ -409,6 +433,11 @@ class SlackChat:
             )
             return
         owner = self.settings.reply_owner_slack_id
+        if self.settings.slack_style == "pings":
+            blocks = reply_ping_blocks(message, contact, thread, owner, company_name, self.company)
+            sent = self._post(f"{contact.first_name} at {company_name} replied", blocks)
+            self._post("My answer", [plain(message.body or "")], thread_ts=sent["ts"])
+            return
         card = self._post(
             f"{contact.email} replied", reply_blocks(message, contact, thread, company_name, self.company)
         )
@@ -436,6 +465,9 @@ class SlackChat:
 
     def post_alert(self, text) -> None:
         self._post(text, [plain(text)])
+
+    def post_ping(self, text) -> None:
+        self._post(text, [md(text)])
 
     def post_log(self, line, details="") -> None:
         """One line per event in ALF's channel; the details go in its thread."""

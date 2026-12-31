@@ -2,7 +2,7 @@
 
     uv run python evals/reply_quality.py
 
-Uses the model API (about $0.40). Nothing is saved or sent. Exits 1 if any reply can't be written in the rules.
+Uses the model API (about $0.40). Nothing is saved or sent. Exits 1 if one fails.
 """
 
 import sys
@@ -17,9 +17,9 @@ from bdr.company import load_company
 from bdr.config import get_settings
 
 FIRST = (
-    "Hey Dana,\n\nHeard Northlake is moving to Howard St.\n\nWe bring cafe-quality coffee from local roasters into "
-    "the office, ground fresh in 60 seconds. Would love to chat for 10 to 15 minutes to learn more about your "
-    "current coffee offering.\n\nOpen to a quick chat?"
+    "Hey Dana,\n\nHeard Northlake is moving to Howard St.\n\nWe bring cafe-quality coffee from local "
+    "roasters into the office, ground fresh in 60 seconds. Would love to chat for 10 to 15 minutes to "
+    "learn more about your current coffee offering.\n\nOpen to a quick chat?"
 )
 OFFER = (datetime(2027, 1, 6, 18, tzinfo=UTC), datetime(2027, 1, 7, 22, tzinfo=UTC))
 BOOKED = datetime(2027, 1, 5, 18, tzinfo=UTC)

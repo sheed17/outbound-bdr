@@ -28,6 +28,9 @@ class Settings(BaseSettings):
     slack_bot_token: SecretStr = SecretStr("")
     slack_signing_secret: SecretStr = SecretStr("")
     slack_channel_id: str = ""
+    # "cards" posts every draft in full. "pings" is for teams working in Claude: Slack only says who needs
+    # a person and why, with the few buttons that matter.
+    slack_style: Literal["cards", "pings"] = "cards"
     team_slack_channel_id: str = ""  # one post per deal ALF makes; empty means off; never posts in live mode
     approver_slack_ids: str = ""
     admin_slack_ids: str = ""

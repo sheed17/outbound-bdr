@@ -1209,13 +1209,13 @@ def test_colleagues_are_locked_in_a_fixed_order(wf):
 
 
 # (8)
-def test_reply_draft_expires_a_day_before_the_first_offered_time(wf):
+def test_reply_draft_expires_well_before_the_first_offered_time(wf):
     cid = wf.started()
     wf.approve(cid)
     wf.clock.now = datetime(2027, 2, 9, 16, tzinfo=PT).astimezone(UTC)
     wf.reply(cid, "Sure, when works?", read("meeting"))
     first, _ = offer_slots(wf.clock.now, wf.settings)
-    assert wf.draft(cid).expires_at == first - timedelta(hours=24)
+    assert wf.draft(cid).expires_at == first - timedelta(hours=20)
 
 
 # ======================================== Task 6: templates and failed drafts

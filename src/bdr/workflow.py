@@ -185,6 +185,7 @@ class Workflow:
             "draft": self._h_draft,
             "reply_draft": self._h_reply_draft,
             "card_approval": self._h_card_approval,
+            "drafts_ping": self._h_drafts_ping,
             "expire_draft": self._h_expire_draft,
             "nudge_draft": self._h_nudge_draft,
             "nudge_reply": self._h_nudge_reply,
@@ -243,7 +244,10 @@ class Workflow:
         self._job(s, "alert", dedupe=dedupe, text=text)
 
     def _log(self, s: Session, c: Contact, emoji: str, verb: str, dedupe: str, details: str = "") -> None:
-        """One line in ALF's channel naming the person and company (`✉️ Emailed Mike Tran, Ridgeline`)."""
+        """One line in ALF's channel naming the person and company (`✉️ Emailed Mike Tran, Ridgeline`).
+        With SLACK_STYLE=pings only bookings are posted; Claude has the full day."""
+        if self.settings.slack_style == "pings" and verb != "Booked":
+            return
         who = " ".join(x for x in (c.first_name, c.last_name) if x) or c.email
         co = s.get(Company, c.company_id)
         line = f"{emoji} {verb} {who}, {co.name}" if co else f"{emoji} {verb} {who}"
@@ -509,6 +513,9 @@ class Workflow:
 
     def _post_draft(self, s: Session, c: Contact, m: Message, nudge_at: datetime, kind: str) -> None:
         if self._goes_by_itself(s, m):
+            if self.settings.slack_style == "pings":  # it is in the day's activity; nobody needs to act
+                self._record_approval(s, c, m, "auto", self.now())
+                return
             self._record_approval(s, c, m, "auto", self.now())
             who = " ".join(x for x in (c.first_name, c.last_name) if x)
             at = s.get(Company, c.company_id).name
@@ -520,7 +527,13 @@ class Workflow:
                 kind_read = (s.get(Message, m.answers_message_id).read or {}).get("category", "reply")
                 self._alert(s, f"Answered {who} at {at} automatically ({kind_read.replace('_', ' ')}).")
             return
-        self._job(s, "card_approval", dedupe=f"card:{m.id}:0", message_id=m.id)
+        if self.settings.slack_style == "pings" and m.answers_message_id is None:
+            at = self.now()  # one ping an hour, not one a draft
+            if not self.settings.demo_mode:
+                at = at.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+            self._job(s, "drafts_ping", run_at=at, dedupe=f"drafts_ping:{at.isoformat()}")
+        else:
+            self._job(s, "card_approval", dedupe=f"card:{m.id}:0", message_id=m.id)
         self._job(s, "expire_draft", run_at=m.expires_at, contact_id=c.id, message_id=m.id)
         self._job(s, kind, run_at=nudge_at, contact_id=c.id, message_id=m.id)
 
@@ -539,7 +552,21 @@ class Workflow:
         else:
             self.chat.post_approval(m, c, trigger, thread=seen, company_name=company_name)
 
+    def _h_drafts_ping(self, p: dict) -> None:
+        """One line for every first email and follow-up waiting, however many there are."""
+        with self.sf() as s:
+            n = s.scalar(
+                select(func.count())
+                .select_from(Message)
+                .where(Message.status == "draft", Message.answers_message_id.is_(None))
+            )
+        if n:
+            what = "email is" if n == 1 else "emails are"
+            self.chat.post_ping(f"✍️ {n} {what} ready for your OK. In Claude, say: show me your drafts.")
+
     def _h_nudge_draft(self, p: dict) -> None:
+        if self.settings.slack_style == "pings":
+            return  # the hourly ping already said so
         with self.sf() as s:
             m = s.get(Message, p["message_id"])
             if m.status == "draft":
@@ -1328,10 +1355,13 @@ class Workflow:
         at = datetime.fromisoformat(p["answers_at"])
         self.chat.post_call_first(c, co.name, m.category, m.body or "", owner, at)
 
-    def take_call(self, contact_id: int, by: str) -> str:
-        """ "I've got it" on a call-now card: ALF holds its answer and that person owns the conversation."""
+    def take_call(self, contact_id: int, by: str, talked: bool = False) -> str:
+        """ "I've got it" on a call-now card: ALF holds its answer and that person owns the conversation.
+        `talked`: they already spoke, so the call task is done as well."""
         with self.sf.begin() as s:
             c = self._lock(s, contact_id)
+            if talked:
+                self._close_calls(s, c, "connected")
             if c.state is not State.CONVERSING:
                 return f"already_{c.state.value}"
             if c.open_decision == "owner_handling":
@@ -1348,7 +1378,7 @@ class Workflow:
                     )
                 )
             )
-            if answered:
+            if answered and not talked:
                 return "already_answered"
             self._cancel_unsent(s, c)
             self._cancel_timers(s, c.id, kinds=("decision_reminder",))
