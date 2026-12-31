@@ -332,7 +332,9 @@ class Workflow:
 
     def _latest_trigger(self, s: Session, company_id: int) -> Trigger | None:
         return s.scalars(
-            select(Trigger).where(Trigger.company_id == company_id).order_by(Trigger.occurred_on.desc())
+            select(Trigger)
+            .where(Trigger.company_id == company_id)
+            .order_by(Trigger.occurred_on.desc().nulls_last())
         ).first()
 
     def _thread(self, s: Session, contact_id: int) -> list[Message]:
@@ -449,7 +451,8 @@ class Workflow:
                 contact_id=cid,
                 direction="out",
                 step=step,
-                subject=(self._thread_subject(s, c.id) if step > 1 else None) or draft.subject,
+                subject=(self._thread_subject(s, c.id, self._sequence_thread(s, c)) if step > 1 else None)
+                or draft.subject,
                 body=body,
                 status="draft",
                 template=draft.template,
@@ -861,11 +864,15 @@ class Workflow:
     def _thread_ref(self, s: Session, c: Contact, m: Message) -> str | None:
         if m.answers_message_id is not None:
             return s.get(Message, m.answers_message_id).thread_ref
-        if m.step == 1:
-            return None
+        return None if m.step == 1 else self._sequence_thread(s, c)
+
+    @staticmethod
+    def _sequence_thread(s: Session, c: Contact) -> str | None:
+        """The thread this sequence's first email started. A comeback never continues the old one."""
         return s.scalar(
             select(Message.thread_ref)
             .where(Message.contact_id == c.id, Message.direction == "out", Message.status == "sent")
+            .where(Message.idempotency_key.like(f"{c.id}:{c.sequence_no}:%"))
             .where(Message.thread_ref.is_not(None))
             .order_by(Message.id)
             .limit(1)
@@ -1153,6 +1160,15 @@ class Workflow:
             if m.category is not None:
                 return
             self._route(s, c, m, result, p["sender"], p["unknown_sender"])
+            self._job(  # memory/jobs.py: its own job, so it can never hold up an answer
+                s,
+                "remember",
+                dedupe=f"remember:reply:{m.id}",
+                source_type="reply",
+                source_id=m.id,
+                said_by=p["sender"],
+                sure_who=not p["unknown_sender"],
+            )
 
     def _route(
         self, s: Session, c: Contact, m: Message, r: ReplyRead, sender: str, unknown_sender: bool
