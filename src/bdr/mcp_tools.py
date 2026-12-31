@@ -237,10 +237,7 @@ def save_note(sf: sessionmaker[Session], user: str, about: str, text: str) -> st
         )
         s.add(note)
         s.flush()
-        enqueue(
-            s,
-            "remember",
-            {"source_type": "note", "source_id": note.id},
-            dedupe_key=f"remember:note:{note.id}",
-        )
+        if note.contact_id or note.company_id:  # a note on nobody is a style lesson, not account memory
+            job = {"source_type": "note", "source_id": note.id}
+            enqueue(s, "remember", job, dedupe_key=f"remember:note:{note.id}")
     return f"Saved on {label}."

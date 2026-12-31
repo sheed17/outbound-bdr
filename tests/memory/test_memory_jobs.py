@@ -11,7 +11,7 @@ from bdr.jobs import run_due_jobs
 from bdr.memory.extract import FakeExtractor, Found
 from bdr.memory.jobs import memory_handlers
 from bdr.memory.store import Memory
-from bdr.models import Job, Message, Trigger
+from bdr.models import Job, Message, Note, Trigger
 from bdr.states import State
 
 
@@ -89,6 +89,16 @@ def test_a_note_is_remembered_and_look_up_shows_it_fenced(h):
     assert "What we know:" in out
     assert "- <their_words>Our contract ends in June. (<" not in out  # brackets are cleaned
     assert "- <their_words>Our contract ends in June. (" in out
+
+
+def test_a_note_on_nobody_is_a_style_lesson_and_never_account_memory(h):
+    with h.sf.begin() as s:
+        note = Note(text="Keep emails short.", by="U-rep")
+        s.add(note)
+        s.flush()
+        payload = {"source_type": "note", "source_id": note.id}
+    h.wf.handlers()["remember"](payload)
+    assert h.memory.calls == [] and memories(h) == []
 
 
 def test_an_old_contract_date_brings_them_back_in_may_through_the_normal_approval(h):

@@ -76,6 +76,8 @@ def _source(s: Session, p: dict, company) -> Source | None:
     row = s.get(Message if reply else Note, p["source_id"])
     if row is None or (reply and row.category in NOTHING_TO_LEARN):
         return None
+    if not reply and not (row.contact_id or row.company_id):
+        return None  # a style lesson for the whole team
     c = s.get(Contact, row.contact_id) if row.contact_id else None
     co = s.get(Company, c.company_id if c else row.company_id)
     text = strip_ours(new_text(row.body or ""), company) if reply else row.text
