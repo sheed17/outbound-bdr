@@ -245,3 +245,28 @@ class RawRecord(_Row, Base):
     event_date: Mapped[date | None] = mapped_column(Date)
     payload: Mapped[dict[str, Any]] = mapped_column(Json)
     first_seen_at: Mapped[datetime] = mapped_column(Utc)
+
+
+class RadarItem(_Row, Base):
+    """One possible new office the radar judged on a day. Hidden ones (low confidence) are kept too, so the
+    ratings can show what the judge got wrong."""
+
+    __tablename__ = "radar_items"
+    __table_args__ = (UniqueConstraint("day", "key", name="uq_radar_items_day_key"),)
+    day: Mapped[date] = mapped_column(Date)
+    key: Mapped[str] = mapped_column(String(200))  # the candidate's first merge key
+    keys: Mapped[list[str]] = mapped_column(Json, default=list)  # every merge key: a later record joins it
+    company_name: Mapped[str | None] = mapped_column(String(200))
+    address: Mapped[str | None] = mapped_column(String(300))
+    city: Mapped[str | None] = mapped_column(String(100))
+    score: Mapped[int] = mapped_column(Integer)
+    event_type: Mapped[str] = mapped_column(String(32))
+    checked: Mapped[bool] = mapped_column(Boolean)  # judged on web evidence
+    shown: Mapped[bool] = mapped_column(Boolean)
+    actionable: Mapped[bool] = mapped_column(Boolean)
+    confidence: Mapped[float] = mapped_column(Float, default=0.0)
+    wake_on: Mapped[date | None] = mapped_column(Date)
+    expires_on: Mapped[date | None] = mapped_column(Date)
+    source_urls: Mapped[list[str]] = mapped_column(Json, default=list)
+    verdict: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)
+    problems: Mapped[list[str]] = mapped_column(Json, default=list)
