@@ -84,9 +84,13 @@ def test_demo_reset_dry_run_lists_what_it_would_delete_and_deletes_nothing(sessi
 
 
 def test_demo_reset_clears_only_demo_records_and_keeps_suppressions(session_factory, db):
-    from bdr.models import Company, Suppression
+    from datetime import UTC, datetime
+
+    from bdr.models import Company, Meeting, Suppression
 
     _demo_with_history(db, session_factory, "me@test.com")
+    cid = db.scalar(select(Contact.id))
+    db.add(Meeting(contact_id=cid, sequence_no=1, starts_at=datetime(2027, 2, 11, 18, tzinfo=UTC)))
     other = Company(name="Real Co", domain="real.example")
     db.add(other)
     db.flush()

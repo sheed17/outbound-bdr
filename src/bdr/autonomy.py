@@ -44,6 +44,8 @@ def level_for(settings, action: str) -> str:
 
 
 def action_for(message) -> str:
+    if message.step is None and message.answers_message_id is None:
+        return "follow_up"  # the meeting reminder: approved fixed wording, nobody asked for it
     if getattr(message, "book_at", None) is not None:
         return "booking"
     if message.answers_message_id is not None:
@@ -57,6 +59,13 @@ def sure_enough_to_send(read, their_text: str) -> bool:
         return False
     asked = " ".join([their_text or "", *read.open_questions])
     return not MONEY_OR_TERMS.search(asked)
+
+
+def sure_enough_to_cancel(read, their_text: str) -> bool:
+    """A meeting comes off the calendar by itself only when the reader itself is sure they asked for that."""
+    if read is None or read.meeting_change != "cancel" or read.confidence < SURE:
+        return False
+    return not MONEY_OR_TERMS.search(" ".join([their_text or "", *read.open_questions]))
 
 
 def sure_enough_to_book(read, their_text: str, book_at: datetime, now: datetime) -> bool:
