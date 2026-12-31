@@ -26,7 +26,7 @@ claude
 | Task 7 | Your own free Slack workspace and a Slack app | Free |
 | Task 8 | A free HubSpot account, a developer test account inside it, and a service key in the test account (see below) | Free |
 | Task 9 | Google Workspace trial with two inboxes on two domains (see below) | 14-day trial, then about $7 to $8.40 per inbox a month; domains about $13 a year each |
-| Plan 2 | Tavily key, Socrata app token | Free |
+| Plan 2 | Tavily key (`TAVILY_API_KEY`, from app.tavily.com; a daily run uses at most 30 basic searches, 1 credit each, so about 650 a month), Socrata app token | Free |
 | Plan 3 | One Apify account and token, paid plan with a monthly limit. It covers all LinkedIn data and the email verifier | Capped at $60 a month in the app |
 | Plan 4 | Google Calendar access, Sentry, warmed domains. For the real thing: HubSpot access from Manit and John's written approval | Sentry has a free tier |
 

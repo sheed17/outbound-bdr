@@ -8,7 +8,7 @@ The worker then drafts email 1 with the real writer and posts the approval card.
 import argparse
 import sys
 from collections.abc import Callable, Iterable
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import delete, exists, func, or_, select
 
@@ -17,6 +17,7 @@ from bdr.adapters.crm import FakeCrm
 from bdr.adapters.mailer import FakeMailer
 from bdr.agents.reply_reader import FakeReader
 from bdr.agents.writer import FakeWriter
+from bdr.clock import PT
 from bdr.config import Settings, get_settings
 from bdr.db import get_session_factory
 from bdr.models import (
@@ -304,6 +305,27 @@ def radar_fetch(days: int, top: int = 15, feeds=None, today: date | None = None)
     return "\n".join(lines)
 
 
+def radar_digest(today: date | None = None, parts=None, session_factory=None) -> str:
+    """Today's digest as it would be posted, then everything is rolled back: nothing stored, nothing
+    posted. With TAVILY_API_KEY set this spends up to 30 searches and the judge's model calls."""
+    from bdr.agents.llm import Llm
+    from bdr.company import load_company
+    from bdr.radar.digest import real_parts, run_radar
+
+    settings = get_settings()
+    sf = session_factory or get_session_factory()
+    today = today or datetime.now(UTC).astimezone(PT).date()
+    make = parts or real_parts(Llm(sf, settings), settings, load_company(settings.company))
+    feeds, search, model, do_not_pitch = make(today)
+    s = sf()
+    try:
+        result = run_radar(s, settings, do_not_pitch, feeds, search, model, today)
+        return result.text if result else f"Today's digest ({today}) was already made."
+    finally:
+        s.rollback()
+        s.close()
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="bdr")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -325,6 +347,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     rf.add_argument("--days", type=int, default=14)
     rf.add_argument("--top", type=int, default=15)
+    sub.add_parser("radar-digest", help="print today's new-office digest without storing or posting it")
     sub.add_parser("demo-day", help="two simulated weeks of ALF's workday on fakes; sends nothing")
     args = parser.parse_args(argv)
     if args.command == "demo":
@@ -342,6 +365,8 @@ def main(argv: list[str] | None = None) -> None:
         sys.exit(0 if demo_day(get_settings().database_url) else 1)
     elif args.command == "radar-fetch":
         print(radar_fetch(args.days, args.top))
+    elif args.command == "radar-digest":
+        print(radar_digest())
     elif args.command == "hubspot-setup":
         print(hubspot_setup())
     elif args.command == "gmail-login":

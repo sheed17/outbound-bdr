@@ -59,7 +59,8 @@ class Settings(BaseSettings):
 
     socrata_app_token: SecretStr = SecretStr("")
     tavily_api_key: SecretStr = SecretStr("")
-    radar_channel_id: str = ""
+    radar_channel_id: str = ""  # the digest's channel; empty means ALF's own channel
+    radar_digest: Literal["on", "off"] = "off"  # the new-office digest at 7:00 PT on business days
 
     outbound_day: Literal["on", "off"] = "off"  # ALF runs its own workday: 8:00 start, 17:00 recap
     max_new_companies_per_day: int = 12  # a ceiling, never a target

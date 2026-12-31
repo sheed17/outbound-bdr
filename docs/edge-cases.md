@@ -130,6 +130,10 @@ How this system can break and what it must do instead. From a stress test of all
 | 77 | A 3,000-person company has 90 people in the Bay Area | Count the Bay Area, not worldwide: under the cap, so it can qualify | P3 T3 |
 | 78 | A company over 250 in the Bay Area replies with interest | A person handles it like any reply; the cap is for cold outreach only | P3 T5 |
 | 79 | Someone at a company over the cap publicly asks for a vendor | Flag it for a person; send no email | P3 T2, T5 |
+| 184 | A lease story names the landlord or broker, or the same lease runs in two outlets | The tenant is never the landlord or broker; one item per tenant and address; a renewal only raises the score | P2 T3 |
+| 185 | The judge cites a page we never gave it, or misquotes one | Rejected by code and not posted; stored with the reason | P2 T3 |
+| 186 | The web search key is missing, wrong, capped or down | The digest still posts from city records and says the search is off or stopped | P2 T3 |
+| 187 | The same move comes back in a later permit (filed, then issued) | Not posted again within 180 days of its first digest | P2 T3 |
 
 ## People and rules
 

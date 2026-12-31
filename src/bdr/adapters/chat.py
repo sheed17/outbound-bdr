@@ -30,6 +30,7 @@ class Chat(Protocol):
     def post_ping(self, text: str) -> None: ...  # our own words only; mentions work
     def post_log(self, line: str, details: str = "") -> None: ...
     def post_team(self, text: str, blocks: list[dict]) -> None: ...
+    def post_radar(self, text: str) -> None: ...  # the digest; its outside text is already escaped
     def finish_card(self, channel: str, ts: str, text: str, blocks: list | None = None) -> None: ...
     def tell(self, user: str, text: str) -> None: ...
 
@@ -49,6 +50,7 @@ class FakeChat:
         self.calls_in_thread: list[int] = []
         self.logs: list[tuple[str, str]] = []
         self.team: list[tuple[str, list[dict]]] = []
+        self.radar: list[str] = []
 
     def post_approval(self, message, contact, trigger, thread=(), company_name="", call=None) -> None:
         self.approvals.append(message.id)
@@ -81,6 +83,9 @@ class FakeChat:
 
     def post_team(self, text, blocks) -> None:
         self.team.append((text, blocks))
+
+    def post_radar(self, text) -> None:
+        self.radar.append(text)
 
     def finish_card(self, channel, ts, text, blocks=None) -> None:
         self.finished.append((channel, ts, text))
@@ -483,6 +488,12 @@ class SlackChat:
         self.client.chat_postMessage(
             channel=self.settings.team_slack_channel_id, text=_cut(text, 300), blocks=blocks
         )
+
+    def post_radar(self, text) -> None:
+        """One section per line (a Slack post holds 50), in RADAR_CHANNEL_ID or else ALF's channel."""
+        blocks = [md(line) for line in text.splitlines() if line.strip()][:50]
+        channel = self.settings.radar_channel_id or self.channel
+        self.client.chat_postMessage(channel=channel, text=_cut(text.splitlines()[0], 300), blocks=blocks)
 
     def finish_card(self, channel, ts, text, blocks=None) -> None:
         """Replaces the buttons with what happened, keeping the rest of the card when we have it."""
