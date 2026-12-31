@@ -53,6 +53,7 @@ class ReplyContext(BaseModel):
     title: str = ""
     why_we_wrote: str = ""
     history: list[str] = []  # the whole conversation, oldest first, each starting "Us: " or "Them: "
+    known: list[str] = []  # what they told us before, from memory; prospects' words
     lessons: list[str] = []  # what the team told ALF about how to write
     edits: list[tuple[str, str]] = []  # (ALF's draft, what the person sent instead)
     guidance: str = ""  # a person asked for this draft to be written again, this way
@@ -422,19 +423,27 @@ class ClaudeWriter:
         system = FIRST_SYSTEM.format(sender=profile.sender_name, company=profile.name)
         user = "<facts>\n" + "\n".join(f"- {data(f)}" for f in facts) + "\n</facts>"
         good = kind in GOOD_NEWS
+        theirs = kind == "comeback"  # they told us this themselves, so its month may be said
         title = getattr(contact, "title", None)
         user += f"\nYou are writing to {data(contact.first_name)}" + (f", {data(title)}." if title else ".")
         user += ' If the trigger is about this person, speak to them directly ("Congrats on the new role").'
         user += f"\nThis trigger {'is' if good else 'is not'} good news" + (
             "." if good else ', so do not start with "Congrats on".'
         )
+        if theirs:
+            user += (
+                "\nThey told us this earlier and we are coming back when we said we would. Say that plainly "
+                '("You mentioned your coffee contract is up in June."). You may name the month.'
+            )
         if avoid_openings:
             user += "\n<avoid>\n" + "\n".join(f"- {data(a)}" for a in avoid_openings) + "\n</avoid>"
 
         def check(out: TriggerLine) -> tuple[str, list[str]]:
             line = out.line.strip()
             problems = self._line_problems(line, out.facts_used, facts, fact, source, avoid_openings)
-            problems += [p for p, rx in _LINE_BANNED if rx.search(line)]
+            problems += [
+                p for p, rx in _LINE_BANNED if rx.search(line) and not (theirs and p == "move_in_date")
+            ]
             if _LEASE.search(line):
                 problems.append("say_new_space")
             if _CONGRATS.match(line) and not good:
@@ -532,6 +541,7 @@ class ClaudeWriter:
                 *facts,
                 *thread,
                 *ctx.history,
+                *ctx.known,
                 contact.first_name,
                 contact.last_name or "",
                 ctx.company,
@@ -622,6 +632,7 @@ class ClaudeWriter:
             f"Company: {data(ctx.company)}" if ctx.company else "",
             f"Their title: {data(ctx.title)}" if ctx.title else "",
             f"Why we wrote in the first place: {data(ctx.why_we_wrote)}" if ctx.why_we_wrote else "",
+            *(f"From before: {data(k)}" for k in ctx.known),
         ]
         ae = profile.account_executive_name
         if booked is not None and ae and not ae.startswith(profile.sender_name):

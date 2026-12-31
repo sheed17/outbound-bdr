@@ -319,7 +319,11 @@ class MeetingCare:
             r = ReplyRead(category="meeting", confidence=1.0, timezone=r.timezone)
         about = r.model_copy(update={"category": "meeting"})  # the writer's rules for naming times apply
         try:
-            draft = self.writer.write_reply(c, said, about, self.company, kind, offer, booked=book_at)
+            with self.sf() as s:
+                context = self._reply_context(s, c, "")
+            draft = self.writer.write_reply(
+                c, said, about, self.company, kind, offer, booked=book_at, context=context
+            )
         except DraftFailed as e:
             self._draft_failed(cid, wanted, e, "the answer about their meeting")
             return

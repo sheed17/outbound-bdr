@@ -726,3 +726,16 @@ def test_a_booked_reply_naming_another_time_is_retried():
     llm, write = _booked_reply(wrong, GOOD_BOOKED)
     assert write().body == GOOD_BOOKED
     assert "wrong_time" in llm.calls[1]["user"]
+
+
+def test_a_comeback_may_name_the_month_they_told_us():
+    facts = "Dana told us their coffee contract ends in June."
+    line = TriggerLine(
+        line="You mentioned your coffee contract is up in June.", facts_used=[f"Trigger: {facts}"]
+    )
+    llm = StubLlm(line)
+    w = ClaudeWriter(llm, Settings(_env_file=None), load_templates("demo"))
+    contact, company = people()[0], SimpleNamespace(name="Northlake", city="San Francisco")
+    trigger = SimpleNamespace(kind="comeback", summary=facts)
+    assert "up in June" in w.write_first(contact, company, trigger, PROFILE, []).body
+    assert "came" not in llm.calls[0]["user"] and "told us this earlier" in llm.calls[0]["user"]

@@ -42,6 +42,7 @@ from bdr.company import CompanyProfile, load_company
 from bdr.config import Settings
 from bdr.jobs import Handler, Reschedule, ServiceDown, enqueue
 from bdr.meetings import CHANGE_JOBS, REMINDER, MeetingCare, note_kind
+from bdr.memory.recall import dossier
 from bdr.models import (
     Approval,
     CallTask,
@@ -1571,6 +1572,7 @@ class Workflow(MeetingCare):
             title=c.title or "",
             why_we_wrote=trigger.summary if trigger else "",
             history=history[-12:],
+            known=dossier(s, c.company_id, c.id, self.now().astimezone(PT).date()).sayable()[:8],
             lessons=[n.text for n in team_lessons(s)],
             edits=self._recent_edits(s, c.id),
             guidance=guidance,

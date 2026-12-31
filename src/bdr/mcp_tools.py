@@ -37,6 +37,12 @@ def _who(s: Session, c: Contact) -> str:
     return f"{_name(c)}, {_clean(co.name)}" if co else _name(c)
 
 
+def _what(m: Message, reply: str) -> str:
+    if m.answers_message_id is not None:
+        return reply
+    return f"email {m.step}" if m.step else "the meeting reminder"
+
+
 def _local(when: datetime | None) -> str:
     return when.astimezone(PT).strftime("%a %b %d, %I:%M %p PT").replace(" 0", " ") if when else "?"
 
@@ -60,7 +66,7 @@ def todays_activity(s: Session, now: datetime, day: date | None = None) -> str:
     events: list[tuple[datetime, str]] = []
     for m in s.scalars(select(Message).where(Message.sent_at >= start, Message.sent_at < end)):
         c = s.get(Contact, m.contact_id)
-        what = f"email {m.step}" if m.answers_message_id is None else "a reply"
+        what = _what(m, "a reply")
         events.append((m.sent_at, f"✉️ Emailed {_who(s, c)} ({what})"))
     for m in s.scalars(
         select(Message).where(
@@ -137,7 +143,7 @@ def _story(s: Session, c: Contact) -> list[str]:
                 f"- {_local(m.created_at)} they wrote ({m.category or 'not read'}): {_theirs(m.body)}"
             )
         elif m.status in ("sent", "queued"):
-            label = f"email {m.step}" if m.answers_message_id is None else "our reply"
+            label = _what(m, "our reply")
             body = _clean(m.body)[:300]
             lines.append(f"- {_local(m.sent_at or m.created_at)} we sent {label}: {body}")
         elif m.status == "draft":
@@ -320,7 +326,7 @@ GONE = {
 }
 
 
-def _may(settings: Settings, user: str) -> bool:
+def may_act(settings: Settings, user: str) -> bool:
     return user in _ids(settings.approver_slack_ids)
 
 
@@ -336,7 +342,7 @@ def _draft_exists(wf, draft_id: int) -> bool:
 
 def send_draft(wf, user: str, draft_id: int, new_text: str = "") -> str:
     """Approves a draft, with the person's own wording if they gave one. Every send check still runs."""
-    if not _may(wf.settings, user):
+    if not may_act(wf.settings, user):
         return NOT_APPROVER
     if not _draft_exists(wf, draft_id):
         return f"There is no draft {draft_id}."
@@ -358,7 +364,7 @@ def send_draft(wf, user: str, draft_id: int, new_text: str = "") -> str:
 
 def rewrite_draft(wf, user: str, draft_id: int, how: str) -> str:
     """ALF writes a reply again the way the person asked."""
-    if not _may(wf.settings, user):
+    if not may_act(wf.settings, user):
         return NOT_APPROVER
     if not how.strip():
         return "Tell me what to change."
@@ -373,7 +379,7 @@ def rewrite_draft(wf, user: str, draft_id: int, how: str) -> str:
 
 
 def drop_draft(wf, user: str, draft_id: int) -> str:
-    if not _may(wf.settings, user):
+    if not may_act(wf.settings, user):
         return NOT_APPROVER
     if not _draft_exists(wf, draft_id):
         return f"There is no draft {draft_id}."
@@ -402,7 +408,7 @@ def _one_contact(s: Session, who: str) -> Contact | str:
 
 def take_over(wf, user: str, who: str) -> str:
     """The person answers this one; ALF writes nothing until it is handed back."""
-    if not _may(wf.settings, user):
+    if not may_act(wf.settings, user):
         return NOT_APPROVER
     with wf.sf() as s:
         c = _one_contact(s, who)
@@ -418,7 +424,7 @@ def take_over(wf, user: str, who: str) -> str:
 
 
 def hand_back(wf, user: str, who: str) -> str:
-    if not _may(wf.settings, user):
+    if not may_act(wf.settings, user):
         return NOT_APPROVER
     with wf.sf() as s:
         c = _one_contact(s, who)
@@ -432,7 +438,7 @@ def hand_back(wf, user: str, who: str) -> str:
 
 
 def stop_contacting(wf, user: str, who: str) -> str:
-    if not _may(wf.settings, user):
+    if not may_act(wf.settings, user):
         return NOT_APPROVER
     with wf.sf() as s:
         c = _one_contact(s, who)
@@ -447,7 +453,7 @@ def log_call(
     wf, user: str, who: str, outcome: str, note: str = "", meeting_at: datetime | None = None
 ) -> str:
     """What happened on a call. A meeting agreed by phone goes on the calendar and in HubSpot."""
-    if not _may(wf.settings, user):
+    if not may_act(wf.settings, user):
         return NOT_APPROVER
     if outcome not in ("no_answer", "talked", "booked", "stop"):
         return "The outcome is no_answer, talked, booked or stop."
@@ -496,7 +502,7 @@ MAX_LESSON = 300
 
 def teach(sf: sessionmaker[Session], settings: Settings, user: str, lesson: str) -> str:
     """A standing instruction about how ALF writes or works. It shapes style and never changes a rule."""
-    if not _may(settings, user):
+    if not may_act(settings, user):
         return NOT_APPROVER
     lesson = " ".join((lesson or "").split())
     if not lesson:
@@ -511,7 +517,7 @@ def teach(sf: sessionmaker[Session], settings: Settings, user: str, lesson: str)
 
 
 def forget_lesson(sf: sessionmaker[Session], settings: Settings, user: str, lesson_id: int) -> str:
-    if not _may(settings, user):
+    if not may_act(settings, user):
         return NOT_APPROVER
     with sf.begin() as s:
         n = s.get(Note, lesson_id)

@@ -391,6 +391,11 @@ def test_every_tool_is_listed():
         "teach",
         "lessons",
         "forget_lesson",
+        "upcoming_meetings",
+        "record_meeting",
+        "how_are_we_doing",
+        "whats_working",
+        "weekly_report",
     }
     assert datetime.now(UTC)
 

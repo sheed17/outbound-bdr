@@ -18,6 +18,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, RedirectResponse
 
 from bdr import mcp_tools as tools
+from bdr import meetings_tools, results_tools
 from bdr.adapters.chat import FakeChat
 from bdr.adapters.crm import FakeCrm
 from bdr.adapters.mailer import FakeMailer
@@ -212,6 +213,42 @@ def build_mcp(
     def save_note(about: str, note: str) -> str:
         """Saves what you learned (for example on a call) on one person (email or name) or company."""
         return tools.save_note(session_factory, _user(), about, note)
+
+    @server.tool()
+    def upcoming_meetings() -> str:
+        """Meetings on the calendar, and past ones nobody has said were held or missed."""
+        _user()
+        with session_factory() as s:
+            return meetings_tools.upcoming_meetings(s, now())
+
+    @server.tool()
+    def record_meeting(who: str, outcome: str) -> str:
+        """Says how a past meeting went: "held" or "no_show". A no-show gets a rebooking note by itself."""
+        user = _user()
+        if not tools.may_act(settings, user):
+            return tools.NOT_APPROVER
+        return meetings_tools.record_meeting(session_factory, user, who, outcome, now())
+
+    @server.tool()
+    def how_are_we_doing(days: int = 7) -> str:
+        """The last few days against the ones before: people emailed, replies, meetings, calls, cost."""
+        _user()
+        with session_factory() as s:
+            return results_tools.how_are_we_doing(s, now(), days, settings)
+
+    @server.tool()
+    def whats_working(by: str = "trigger") -> str:
+        """The last 90 days by trigger, title, template or inbox, best first, and what people keep editing."""
+        _user()
+        with session_factory() as s:
+            return results_tools.whats_working(s, now(), by, settings)
+
+    @server.tool()
+    def weekly_report() -> str:
+        """The short weekly report for the VP of Sales."""
+        _user()
+        with session_factory() as s:
+            return results_tools.weekly_report_text(s, now(), settings)
 
     return server, sign_in
 
