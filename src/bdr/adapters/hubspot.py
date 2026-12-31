@@ -230,6 +230,12 @@ class HubSpotCrm:
         )
         return company_id
 
+    def link_deal_company(self, deal_id: str, company_id: str) -> None:
+        """A deal made while the company link was failing gets its primary company afterwards. A PUT,
+        so running it twice changes nothing."""
+        label = [{"associationCategory": "HUBSPOT_DEFINED", "associationTypeId": DEAL_TO_PRIMARY_COMPANY}]
+        self._call("PUT", f"/crm/objects/{V}/deals/{deal_id}/associations/companies/{company_id}", json=label)
+
     def complete_call_task(self, task_id: str) -> None:
         self._call(
             "PATCH", f"/crm/objects/{V}/tasks/{task_id}", json={"properties": {"hs_task_status": "COMPLETED"}}

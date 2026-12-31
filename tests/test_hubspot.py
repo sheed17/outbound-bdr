@@ -568,3 +568,11 @@ def test_setup_says_which_permission_is_missing(hs):
     hs.get(url__regex=r".*/crm/owners/.*").respond(json={"results": []})
     out = setup(crm())
     assert out.startswith("# MISSING PERMISSION: can't read companies (add crm.objects.companies.read)")
+
+
+def test_a_deal_made_before_the_company_link_gets_its_primary_company(hs):
+    put = hs.put("/crm/objects/2026-09/deals/d-1/associations/companies/co-9").respond(json={})
+    crm().link_deal_company("d-1", "co-9")
+    assert json.loads(put.calls[0].request.content) == [
+        {"associationCategory": "HUBSPOT_DEFINED", "associationTypeId": 5}
+    ]

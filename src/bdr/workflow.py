@@ -2324,6 +2324,13 @@ class Workflow(MeetingCare):
         company_hs = self.crm.link_company(hubspot_id, co)  # the contact shows its company (016)
         with self.sf.begin() as s:
             s.get(Company, co.id, with_for_update=True).hubspot_id = company_hs
+            deals = s.scalars(select(ExternalRef).where(ExternalRef.key.like(f"crm_deal:{c.id}:%"))).all()
+            done = set(s.scalars(select(ExternalRef.key).where(ExternalRef.key.like("deal_company:%"))))
+            unlinked = [(d.key, d.external_id) for d in deals if f"deal_company:{d.key}" not in done]
+        for key, deal in unlinked:  # made while the company link was failing (relay 033)
+            self.crm.link_deal_company(deal, company_hs)
+            with self.sf.begin() as s:
+                s.add(ExternalRef(key=f"deal_company:{key}", external_id=company_hs, created_at=self.now()))
 
     def _h_crm_log_email(self, p: dict) -> None:
         with self.sf() as s:
@@ -2407,6 +2414,10 @@ class Workflow(MeetingCare):
         deal = self.crm.create_deal_and_meeting(c, co, starts_at, notes, key=key, credit=credit)
         with self.sf.begin() as s:
             s.add(ExternalRef(key=key, external_id=deal, created_at=self.now()))
+            if co.hubspot_id:  # made with its company: never linked again
+                s.add(
+                    ExternalRef(key=f"deal_company:{key}", external_id=co.hubspot_id, created_at=self.now())
+                )
             if credit is not None:
                 s.get(Company, co.id, with_for_update=True).bdr = credit.bdr  # their account from now on
             # Live: the customer's HubSpot posts to its team channel when the deal is made. Never twice.
@@ -2419,6 +2430,15 @@ class Workflow(MeetingCare):
                     deal_id=deal,
                     bdr=credit.bdr if credit else "",
                 )
+        if not co.hubspot_id:  # the company link may have landed while the deal was being made
+            with self.sf() as s:
+                company_now = s.get(Company, co.id).hubspot_id
+            if company_now:
+                self.crm.link_deal_company(deal, company_now)
+                with self.sf.begin() as s:
+                    s.add(
+                        ExternalRef(key=f"deal_company:{key}", external_id=company_now, created_at=self.now())
+                    )
 
     def _h_team_post(self, p: dict) -> None:
         """One post per deal in the team channel, short layout: headline, BDR, AE, company, one button."""
