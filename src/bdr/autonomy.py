@@ -14,6 +14,9 @@ LEVELS = ("approve", "auto")
 # contracts, unhappy people and anything unclear always go to a BDR.
 AUTO_REPLY_KINDS = {"question", "soft_no", "referral", "check_back"}
 SURE = 0.9
+ASKS_IF_AUTOMATED = re.compile(
+    r"\b(?:bot|robot|automated|automation|chat ?gpt|a\.?i\.?|real (?:person|human)|a human|spam)\b", re.I
+)
 NEAR = timedelta(days=7)  # "Tuesday at 10am" means one day only this close
 MONEY_OR_TERMS = re.compile(
     r"\$|\b(?:price|prices|pricing|cost|costs|costing|how much|fee|fees|budget|discount|contract|contracts"
@@ -52,11 +55,12 @@ def action_for(message) -> str:
 
 
 def sure_enough_to_send(read, their_text: str) -> bool:
-    """A reply goes by itself only for a safe kind, read with high confidence, with no money or terms."""
+    """A reply goes by itself only for a safe kind, read with high confidence, with no money or terms, and
+    never when they ask if they are talking to a machine: a person decides how that is answered."""
     if read is None or read.category not in AUTO_REPLY_KINDS or read.confidence < SURE:
         return False
     asked = " ".join([their_text or "", *read.open_questions])
-    return not MONEY_OR_TERMS.search(asked)
+    return not MONEY_OR_TERMS.search(asked) and not ASKS_IF_AUTOMATED.search(asked)
 
 
 def sure_enough_to_book(read, their_text: str, book_at: datetime, now: datetime) -> bool:

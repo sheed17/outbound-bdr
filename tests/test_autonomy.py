@@ -154,3 +154,10 @@ def test_an_auto_approved_email_held_by_a_long_pause_is_redrafted_not_sent(sessi
     sent = sent_to(h)
     assert len(sent) == 1 and sent[0]["message_id"] != old.id
     assert [m.status for m in h.messages(cid, direction="out")][0] == "cancelled"
+
+
+@pytest.mark.parametrize(
+    "text", ["Is this a bot?", "Are you a real person?", "Is this AI?", "Automated email?"]
+)
+def test_asking_if_it_is_a_machine_always_goes_to_a_person(text):
+    assert not sure_enough_to_send(read("question", 0.99), text)

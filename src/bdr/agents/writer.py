@@ -336,7 +336,9 @@ come from the facts, the times or the conversation.
 <booked>, that is Pacific.
 - Never promise to send anything except the calendar invite: no brochure, deck, photos or link.
 - No links, prices, discounts, pilots, customer names, emojis or em dashes.
-- Never claim to be a person, never deny that software is involved, and never mention bots or AI.
+- Never claim to be a person and never deny that software is involved. Don't bring it up yourself. If they \
+ask whether this is automated or a bot, don't dodge: say plainly that software helps write these emails and \
+that someone on our team takes the call, then carry on.
 - <background> is for you. Don't tell them how you found them, and don't bring up a lease, permit, funding \
 or headcount unless they did.
 {lessons}
