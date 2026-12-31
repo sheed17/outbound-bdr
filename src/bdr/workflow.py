@@ -216,6 +216,7 @@ class Workflow(MeetingCare):
             "mail_pause": self._h_mail_pause,
             "crm_upsert": self._h_crm_upsert,
             "crm_log_email": self._h_crm_log_email,
+            "crm_opt_out": self._h_crm_opt_out,
             "crm_call_task": self._h_crm_call_task,
             "crm_deal": self._h_crm_deal,
             "book_and_send": self._h_book_and_send,
@@ -2260,6 +2261,7 @@ class Workflow(MeetingCare):
             self._fire(s, c, Event.REPLY_UNSUBSCRIBE, reason)
             self._end_sequence(s, c)
             self._unsubscribed(s, c)
+            self._job(s, "crm_opt_out", dedupe=f"opt_out:{c.id}", contact_id=c.id)  # shown in HubSpot (038)
 
     def pause_all(self, by: str) -> None:
         with self.sf.begin() as s:
@@ -2331,6 +2333,30 @@ class Workflow(MeetingCare):
             self.crm.link_deal_company(deal, company_hs)
             with self.sf.begin() as s:
                 s.add(ExternalRef(key=f"deal_company:{key}", external_id=company_hs, created_at=self.now()))
+
+    def _h_crm_opt_out(self, p: dict) -> None:
+        """Their reply, a note and ALF's opt-out field on the HubSpot contact. Waits for a HubSpot record
+        still being made; a contact that never had one has nothing to mark."""
+        with self.sf() as s:
+            c = s.get(Contact, p["contact_id"])
+            reply = s.scalar(
+                select(Message)
+                .where(Message.contact_id == c.id, Message.direction == "in")
+                .order_by(Message.id.desc())
+                .limit(1)
+            )
+            making = s.scalar(
+                select(Job.id).where(
+                    Job.kind == "crm_upsert",
+                    Job.status.in_(("pending", "running")),
+                    Job.payload["contact_id"].as_integer() == c.id,
+                )
+            )
+        if not c.hubspot_id:
+            if making:
+                raise Reschedule(self.now() + timedelta(minutes=10), "waiting for the HubSpot record")
+            return
+        self.crm.mark_opted_out(c, reply, self.now())
 
     def _h_crm_log_email(self, p: dict) -> None:
         with self.sf() as s:

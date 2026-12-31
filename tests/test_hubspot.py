@@ -576,3 +576,50 @@ def test_a_deal_made_before_the_company_link_gets_its_primary_company(hs):
     assert json.loads(put.calls[0].request.content) == [
         {"associationCategory": "HUBSPOT_DEFINED", "associationTypeId": 5}
     ]
+
+
+# ------------------------------------------------------------------ opt-outs show in HubSpot (relay 038)
+
+
+def _opted(**kw):
+    from types import SimpleNamespace
+
+    contact = SimpleNamespace(email="dana@test.com", hubspot_id="501", first_name="Dana", last_name="", **kw)
+    reply = SimpleNamespace(
+        id=9, direction="in", subject="Re: coffee", body="Please stop emailing me.",
+        sent_at=None, created_at=datetime(2027, 1, 5, 18, tzinfo=UTC),
+    )  # fmt: skip
+    return contact, reply
+
+
+def test_an_opt_out_logs_their_reply_adds_a_note_and_sets_alfs_field(hs):
+    hs.get("/crm/objects/2026-09/contacts/501").respond(json={"id": "501", "properties": {}})
+    email = hs.post("/crm/objects/2026-09/emails").respond(json={"id": "e1"})
+    note = hs.post("/crm/objects/2026-09/notes").respond(json={"id": "n1"})
+    patch = hs.patch("/crm/objects/2026-09/contacts/501").respond(json={"id": "501"})
+    contact, reply = _opted()
+    crm().mark_opted_out(contact, reply, datetime(2027, 1, 5, 18, tzinfo=UTC))
+    logged = json.loads(email.calls[0].request.content)
+    assert logged["properties"]["hs_email_direction"] == "INCOMING_EMAIL"
+    assert logged["properties"]["hs_email_text"] == "Please stop emailing me."
+    made = json.loads(note.calls[0].request.content)
+    assert made["properties"]["hs_note_body"] == "Opted out of email on Jan 5, 2027. Do not email."
+    assert made["associations"][0]["types"][0]["associationTypeId"] == 202
+    assert json.loads(patch.calls[0].request.content) == {"properties": {"alf_email_opt_out": "true"}}
+
+
+def test_an_opt_out_already_marked_is_not_noted_twice(hs):
+    hs.get("/crm/objects/2026-09/contacts/501").respond(
+        json={"id": "501", "properties": {"alf_email_opt_out": "true"}}
+    )
+    note = hs.post("/crm/objects/2026-09/notes").respond(json={"id": "n1"})
+    contact, reply = _opted()
+    crm().mark_opted_out(contact, reply, datetime(2027, 1, 5, 18, tzinfo=UTC))
+    assert not note.called
+
+
+def test_setup_creates_the_opt_out_field_and_checks_note_permission():
+    from bdr.adapters.hubspot import FIELDS, PERMISSIONS
+
+    assert ("contacts", "alf_email_opt_out") in {(f[0], f[1]) for f in FIELDS}
+    assert PERMISSIONS["notes"] == ("write",)

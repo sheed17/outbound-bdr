@@ -1273,3 +1273,29 @@ def test_model_cap_reschedules_the_draft_and_alerts_once(wf):
     assert sum("model spending cap" in a for a in wf.chat.alerts) == 1
     wf.advance(hours=15)
     assert wf.draft(cid).step == 1
+
+
+# ------------------------------------------------------------------ opt-outs show in HubSpot (relay 038)
+
+
+def test_an_unsubscribe_is_marked_in_hubspot_with_their_reply(wf):
+    cid = wf.started()
+    wf.approve(cid)
+    wf.reply(cid, "Please remove me from this list", read("unsubscribe"))
+    wf.run()
+    (marked,) = wf.crm.opted_out
+    reply = [m for m in wf.messages(cid) if m.direction == "in"][-1]
+    assert marked == ("dana@test.com", reply.id)
+
+
+def test_an_opt_out_with_no_hubspot_record_marks_nothing(wf):
+    from bdr.models import Contact
+
+    cid = wf.started()
+    with wf.sf.begin() as s:
+        s.get(Contact, cid).hubspot_id = None
+        for j in s.scalars(select(Job).where(Job.kind == "crm_upsert")):
+            j.status = "done"
+    wf.reply(cid, "STOP")
+    wf.run()
+    assert wf.crm.opted_out == []

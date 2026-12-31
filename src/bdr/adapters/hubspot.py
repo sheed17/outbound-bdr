@@ -33,7 +33,7 @@ FORBIDDEN_PROPERTIES = ("hs_lead_status", "icp_score", "icp_grade", "territory")
 RETRY_WAITS = (1, 2, 4, 8)  # seconds; 429s and 5xx only
 MEETING_LENGTH = timedelta(minutes=30)
 
-TO_CONTACT = {"tasks": 204, "emails": 198, "deals": 3, "meetings": 200}  # HUBSPOT_DEFINED types
+TO_CONTACT = {"tasks": 204, "emails": 198, "deals": 3, "meetings": 200, "notes": 202}  # HUBSPOT_DEFINED types
 CONTACT_TO_PRIMARY_COMPANY, DEAL_TO_PRIMARY_COMPANY = 1, 5  # HubSpot's associations v4 guide
 REASON_WORDS = {
     "interested_reply": "Interested reply",
@@ -58,6 +58,7 @@ STAGES = [  # label, probability
 # Fields this project writes that a fresh test account lacks: (object, name, label, type, fieldType, options)
 FIELDS = [
     ("contacts", "lead_source", "Lead source", "enumeration", "select", ["Outbound BDR"]),
+    ("contacts", "alf_email_opt_out", "ALF email opt-out", "bool", "booleancheckbox", ["true", "false"]),
     ("deals", "deal_source", "Deal source", "enumeration", "select", ["BDR"]),
     ("deals", "number_of_brewers", "Number of brewers", "number", "number", None),
     ("deals", "demo_notes", "Demo notes", "string", "textarea", None),
@@ -254,6 +255,25 @@ class HubSpotCrm:
             props["hubspot_owner_id"] = self.ids.bdr_owner_id
         self._create("emails", props, self._contact_id(contact, None))
 
+    def mark_opted_out(self, contact, reply, when) -> None:
+        """So a person looking at the contact can't email them by hand: their reply, a note and ALF's own
+        field. Done once: a contact already marked is left alone. Not HubSpot's own opt-out (that needs
+        communication_preferences.write, which this key doesn't have)."""
+        hs_id = contact.hubspot_id
+        found = self._call(
+            "GET", f"/crm/objects/{V}/contacts/{hs_id}", params={"properties": "alf_email_opt_out"}
+        )
+        if ((found or {}).get("properties") or {}).get("alf_email_opt_out") == "true":
+            return
+        if reply is not None:
+            self.log_email(contact, reply)
+        day = when.astimezone(PT)
+        words = f"Opted out of email on {day:%b} {day.day}, {day.year}. Do not email."
+        self._create("notes", {"hs_timestamp": _ts(when), "hs_note_body": words}, hs_id)
+        self._call(
+            "PATCH", f"/crm/objects/{V}/contacts/{hs_id}", json={"properties": {"alf_email_opt_out": "true"}}
+        )
+
     def create_call_task(self, contact, brief, due_at, key=None, reason="", company=None) -> str:
         words = REASON_WORDS.get(reason, reason.replace("_", " ").capitalize() or "Call")
         props = {
@@ -347,6 +367,7 @@ PERMISSIONS = {
     "tasks": ("read", "write"),
     "meetings": ("read", "write"),
     "emails": ("write",),
+    "notes": ("write",),  # an opt-out's note (relay 038)
 }
 
 

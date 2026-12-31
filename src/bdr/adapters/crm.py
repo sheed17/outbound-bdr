@@ -19,6 +19,7 @@ class Credit:
 class Crm(Protocol):
     def upsert_contact(self, contact, company) -> str: ...
     def log_email(self, contact, message) -> None: ...
+    def mark_opted_out(self, contact, reply, when) -> None: ...  # visible to people in the CRM (038)
     def create_call_task(
         self, contact, brief: str, due_at, key: str | None = None, reason: str = "", company=None
     ) -> str: ...
@@ -39,6 +40,7 @@ class FakeCrm:
         self.tasks: dict[str, dict] = {}
         self.deals: list[dict] = []
         self.completed: list[str] = []
+        self.opted_out: list[tuple[str, int | None]] = []
         self.timeout_after_create = False  # the task is made, then the call times out
         self._ids = itertools.count(1)
 
@@ -47,6 +49,9 @@ class FakeCrm:
 
     def log_email(self, contact, message) -> None:
         self.emails.append(message.id)
+
+    def mark_opted_out(self, contact, reply, when) -> None:
+        self.opted_out.append((contact.email, reply.id if reply is not None else None))
 
     def create_call_task(self, contact, brief, due_at, key=None, reason="", company=None) -> str:
         tid = f"hs-task-{next(self._ids)}"

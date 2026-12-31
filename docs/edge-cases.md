@@ -134,6 +134,7 @@ How this system can break and what it must do instead. From a stress test of all
 | 185 | The judge cites a page we never gave it, or misquotes one | Rejected by code and not posted; stored with the reason | P2 T3 |
 | 186 | The web search key is missing, wrong, capped or down | The digest still posts from city records and says the search is off or stopped | P2 T3 |
 | 187 | The same move comes back in a later permit (filed, then issued) | Not posted again within 180 days of its first digest | P2 T3 |
+| 195 | Someone opts out, and a person later opens their HubSpot record and emails them by hand | Their reply, a note ("Opted out of email on <date>. Do not email.") and `alf_email_opt_out` are on the contact; done once, and after the record exists if it was still being made | 038 |
 
 ## People and rules
 
