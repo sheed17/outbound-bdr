@@ -190,3 +190,50 @@ def test_scores(signals, points):
 def test_the_best_comes_first():
     small = permit(external_id="2", cost=60_000, description="ste 2: ti")
     assert [c.score for c in merge([small, permit()])] == [5, 3]
+
+
+# ------------------------------------------------------------------ radar-dedupe (relay 029)
+
+
+def test_a_permit_filed_then_issued_is_one_move_even_with_no_name_or_suite():
+    filed = permit(
+        external_id="P9", kind="permit_filed", status="filed", address="100 Market St",
+        description="tenant improvement for office",
+    )  # fmt: skip
+    first = merge([filed])
+    issued = permit(
+        external_id="P9", kind="permit_issued", status="issued", address="100 Market St",
+        description="tenant improvement for office",
+    )  # fmt: skip
+    (one,) = merge([issued], recent=first)
+    assert [s.kind for s in one.signals] == ["permit_issued"]
+
+
+@pytest.mark.parametrize(
+    "city",
+    ["St. Helena", "ST HELENA", "Mt View", "Mt. View", "So San Francisco", "S. San Francisco", "Alamo",
+     "Kentfield", "El Sobrante", "Moffett Field"],
+)  # fmt: skip
+def test_bay_area_cities_written_short_or_unincorporated_are_kept(city):
+    assert is_candidate(business(city=city))[1] != "outside the Bay Area"
+
+
+def test_a_city_outside_the_bay_area_is_still_dropped():
+    assert is_candidate(business(city="Sacramento")) == (False, "outside the Bay Area")
+
+
+def test_an_explicit_new_office_beats_a_retail_use():
+    s = permit(
+        existing_use="retail sales", proposed_use=None, description="tenant improvement for new office"
+    )
+    assert is_candidate(s) == (True, "office permit")
+    plain = permit(existing_use="retail sales", proposed_use=None, description="replace storefront glazing")
+    assert is_candidate(plain)[0] is False
+
+
+def test_do_not_pitch_domains_are_left_for_when_the_domain_is_known():
+    from bdr.radar.filter import on_do_not_pitch
+
+    assert on_do_not_pitch("Calgary Street Technology", None, ["calgary street technology inc"])
+    assert on_do_not_pitch(None, "www.calgary.io", ["calgary.io"])
+    assert not on_do_not_pitch("Calgary", "calgary.com", ["calgary.io"])

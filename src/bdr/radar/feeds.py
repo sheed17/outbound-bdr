@@ -2,7 +2,7 @@
 San José commercial permits. All are free public data, read only.
 
 `fetch` gives everything that changed since a date. `ingest` remembers what we have seen and returns only
-records that are new, or whose status changed. Unknown stays unknown: a permit names its tenant only if the
+records that are new, newly issued, or dead. Unknown stays unknown: a permit names its tenant only if the
 record itself does. Homes in San José are never stored, because those records carry owners' names."""
 
 import re
@@ -13,6 +13,7 @@ from urllib.parse import urlencode
 
 import httpx
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from bdr.jobs import ServiceDown
@@ -323,23 +324,32 @@ def _payload(signal: OfficeSignal) -> dict:
     return {k: v.isoformat() if isinstance(v, date) else v for k, v in asdict(signal).items()}
 
 
+def _known(session: Session, source: str, ids) -> dict[str, RawRecord]:
+    rows = select(RawRecord).where(RawRecord.source == source, RawRecord.external_id.in_(list(ids)))
+    return {r.external_id: r for r in session.scalars(rows)}
+
+
+def _news(old_kind: str | None, old_status: str | None, s: OfficeSignal) -> bool:
+    """Only two changes are news: a permit that became issued, and a record that died. Plan check,
+    approved or complete after issued are steps, not a new office."""
+    if s.dead:
+        return old_status not in DEAD
+    return s.kind == "permit_issued" and old_kind != "permit_issued"
+
+
 def ingest(session: Session, feed: Feed, since: date, now: datetime | None = None) -> list[OfficeSignal]:
-    """Stores every record. Returns the new ones from the window, and any whose status changed: a permit
-    that was issued is news again, and one that was cancelled must end what it started."""
+    """Stores every record. Returns the new ones from the window, a permit that became issued (news again),
+    and a record that died (it must end what it started). Two runs at once never fail on the same record."""
     now = now or datetime.now(UTC)
     signals = {s.external_id: s for s in feed.fetch(since) if s.external_id}
-    known = {
-        r.external_id: r
-        for r in session.scalars(
-            select(RawRecord).where(RawRecord.source == feed.source, RawRecord.external_id.in_(signals))
-        )
-    }
+    known = _known(session, feed.source, signals)
     fresh = []
     for key, s in signals.items():
         row = known.get(key)
         if row is None:
-            session.add(
-                RawRecord(
+            added = session.execute(
+                insert(RawRecord)
+                .values(
                     source=feed.source,
                     external_id=key,
                     status=s.status,
@@ -347,11 +357,15 @@ def ingest(session: Session, feed: Feed, since: date, now: datetime | None = Non
                     payload=_payload(s),
                     first_seen_at=now,
                 )
-            )
-            if not s.dead and s.event_date is not None and s.event_date >= since:
+                .on_conflict_do_nothing(index_elements=["source", "external_id"])
+                .returning(RawRecord.id)
+            ).scalar()
+            if added and not s.dead and s.event_date is not None and s.event_date >= since:
                 fresh.append(s)
         elif row.status != s.status:
+            news = _news((row.payload or {}).get("kind"), row.status, s)
             row.status, row.event_date, row.payload = s.status, s.event_date, _payload(s)
-            fresh.append(s)
+            if news:
+                fresh.append(s)
     session.flush()
     return fresh
