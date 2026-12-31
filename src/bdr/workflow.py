@@ -139,6 +139,7 @@ CALL_ORDER = {
     "interested_reply": 1,
     "promised_date": 2,
     "top_company": 3,
+    "main_line": 4,  # an email bounced: call the front desk
     "follow_up": 4,
     "no_answer": 5,
 }
@@ -1836,7 +1837,7 @@ class Workflow:
                 by=p.get("by", ""),
             )
 
-    def call_queue(self, capacity: int, today: date) -> list[CallTask]:
+    def call_queue(self, capacity: int, today: date, cards: bool = True) -> list[CallTask]:
         """Fills every caller slot, best first. Interested replies always get in, beyond capacity."""
         now = self.now()
         with self.sf.begin() as s:
@@ -1866,7 +1867,7 @@ class Workflow:
             others = sorted((t for t in open_tasks if t.reason not in URGENT_CALLS), key=lambda t: t.due_at)
             room = max(capacity - len(others), 0)
             for _, _, c, reason in sorted(candidates, key=lambda x: (x[0], x[1]))[:room]:
-                others.append(self._call_task(s, c, reason, start_of_day))
+                others.append(self._call_task(s, c, reason, start_of_day, card=cards))
             others.sort(key=lambda t: CALL_ORDER.get(t.reason, 9))
             chosen = urgent + others[:capacity]
             s.flush()
