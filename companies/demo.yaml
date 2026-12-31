@@ -4,10 +4,19 @@ name: Deskpour
 slug: demo
 pitch: We bring café-quality coffee from local roasters into the office, ground fresh in 60 seconds.
 phase_3_pitch: Our brewer gives your team barista-quality coffee in 60 seconds without leaving the office.
-product_facts:
-  - Coffee is ground fresh and ready in about 60 seconds
-  - Runs on a standard outlet and a standard water line
-  - Free tasting on site, about 30 minutes
+product_facts:              # the only things ALF may say about the product; replies are only as good as this list
+  - A countertop brewer that grinds whole beans fresh for every cup, ready in about 60 seconds
+  - Coffee comes from local roasters, and the roasters rotate so the team gets variety
+  - The pods are compostable and hold whole beans, with no metal or plastic pods
+  - Water comes from a standard quarter-inch cold line, or from 5-gallon jugs with a pump when there is no line
+  - Power is a standard outlet close to the machine
+  - No Wi-Fi or IT setup is needed
+  - It is about 8 inches wide, 24 inches deep and 20 inches high, so it fits on a normal counter
+  - We install it, maintain it and restock it, and we answer service issues within one business day
+  - It works alongside an existing snack, pantry or coffee vendor, so nothing has to be replaced
+  - A free tasting on site takes about 30 minutes, with nothing to set up and no commitment
+  - A free coffee pop-up for the team is also possible, with nothing to set up
+  - Price depends on how many people drink coffee and the length of the term; the call gives an exact quote
 sender_name: Rasheed
 meeting_platform: Google Meet   # meetings are a Google Meet on the account executive's calendar
 account_executive: rasheed@trydeskpour.work   # the proof's stand-in AE: meetings go on this calendar

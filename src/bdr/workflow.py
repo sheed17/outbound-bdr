@@ -26,7 +26,7 @@ from bdr.adapters.crm import Crm
 from bdr.adapters.mailer import InboundEmail, Mailer, MailEvent, MailRejected
 from bdr.agents.llm import DraftFailed, ModelCapReached
 from bdr.agents.reply_reader import Reader, ReplyRead
-from bdr.agents.writer import Writer, format_slot, same_opener
+from bdr.agents.writer import ReplyContext, Writer, format_slot, same_opener
 from bdr.autonomy import action_for, level_for, sure_enough_to_book, sure_enough_to_send
 from bdr.booking import bookable, call_prep_note, credit_for, free_offer, search_window
 from bdr.clock import (
@@ -50,11 +50,13 @@ from bdr.models import (
     Flag,
     Job,
     Message,
+    Note,
     Suppression,
     Trigger,
 )
 from bdr.rules import (
     PLAIN_UNSUBSCRIBE,
+    body_without_footer,
     copy_problems,
     layout,
     new_text,
@@ -142,6 +144,12 @@ CALL_ORDER = {
     "follow_up": 4,
     "no_answer": 5,
 }
+
+
+def team_lessons(s: Session, limit: int = 15) -> list[Note]:
+    """What teammates told ALF about how to work: notes that are on no person and no company."""
+    q = select(Note).where(Note.contact_id.is_(None), Note.company_id.is_(None))
+    return list(s.scalars(q.order_by(Note.id.desc()).limit(limit)))
 
 
 def mailbox(email: str) -> str:
@@ -1411,12 +1419,16 @@ class Workflow:
             ]
             src = s.get(Message, answers)
             r = ReplyRead.model_validate(src.read) if src.read else None
-        offer = offer_slots(self.now(), self.settings) if r and r.category == "meeting" else None
+            context = self._reply_context(s, c, p.get("guidance", ""))
         book_at = None
         if r and r.category == "meeting" and kind == "answer" and self.calendar is not None:
             book_at, offer = self._plan_meeting(c, r)
+        else:
+            offer = self._times_to_offer(r, kind)
         try:
-            draft = self.writer.write_reply(c, unanswered, r, self.company, kind, offer, booked=book_at)
+            draft = self.writer.write_reply(
+                c, unanswered, r, self.company, kind, offer, booked=book_at, context=context
+            )
         except DraftFailed as e:
             self._draft_failed(cid, State.CONVERSING, e, "a reply")
             with self.sf.begin() as s:  # no reply card, so the call task gets its own card
@@ -1432,7 +1444,7 @@ class Workflow:
         now = self.now()
         expires = add_business_days(now, 1, self.settings)
         if offer:  # never let them pick a time we can no longer honour
-            expires = max(min(expires, offer[0] - timedelta(hours=24)), now + timedelta(hours=1))
+            expires = max(min(expires, offer[0] - timedelta(hours=20)), now + timedelta(hours=1))
         if book_at:
             expires = max(min(expires, book_at - timedelta(hours=2)), now + timedelta(minutes=30))
         with self.sf.begin() as s:
@@ -1458,6 +1470,69 @@ class Workflow:
             self._post_draft(s, c, m, nudge_at=now + REPLY_NUDGE, kind="nudge_reply")
             backup_at = add_working_hours(now, REPLY_BACKUP_WORKING_HOURS, self.settings)
             self._job(s, "backup_reply", run_at=backup_at, contact_id=cid, message_id=m.id, backup=True)
+
+    def _times_to_offer(self, r: ReplyRead | None, kind: str) -> tuple | None:
+        """Two free times for every reply where a rep would propose them: we always take the lead."""
+        wanted = kind in ("nudge", "check_back") or (r is not None and r.category in INTERESTED)
+        if not wanted or (r is not None and r.category == "soft_no" and kind != "check_back"):
+            return None
+        if self.calendar is None:
+            return offer_slots(self.now(), self.settings)
+        now, minutes = self.now(), self.company.meeting_minutes
+        try:
+            busy = self.calendar.busy(*search_window(now, self.settings, None))
+        except (CalendarRefused, ServiceDown):  # the usual times, unchecked; booking checks them again
+            busy = None
+        return free_offer(now, busy, self.settings, minutes) or free_offer(now, None, self.settings, minutes)
+
+    def _reply_context(self, s: Session, c: Contact, guidance: str) -> ReplyContext:
+        """What a good rep has in mind before answering: the whole conversation, who they are, why we
+        wrote, and what teammates have taught ALF."""
+        co = s.get(Company, c.company_id)
+        trigger = self._latest_trigger(s, c.company_id)
+        history = []
+        for m in self._thread(s, c.id):
+            if m.direction == "in":
+                history.append(f"Them: {strip_ours(new_text(m.body or ''), self.company)}")
+            elif m.status in ("sent", "queued"):
+                history.append(f"Us: {body_without_footer(m.body or '', self.company)}")
+        return ReplyContext(
+            company=co.name,
+            title=c.title or "",
+            why_we_wrote=trigger.summary if trigger else "",
+            history=history[-12:],
+            lessons=[n.text for n in team_lessons(s)],
+            edits=self._recent_edits(s, c.id),
+            guidance=guidance,
+        )
+
+    def _recent_edits(self, s: Session, contact_id: int, limit: int = 4) -> list[tuple[str, str]]:
+        """The last replies a person rewrote before sending: the best lesson in how they want it said."""
+        rows = s.execute(
+            select(Approval.original_body, Message.body)
+            .join(Message, Message.id == Approval.message_id)
+            .where(Approval.original_body.is_not(None), Message.answers_message_id.is_not(None))
+            .where(Message.contact_id != contact_id)
+            .order_by(Approval.id.desc())
+            .limit(limit)
+        ).all()
+        return [tuple(body_without_footer(x or "", self.company) for x in row) for row in rows]
+
+    def redraft(self, message_id: int, by: str, how: str) -> str:
+        """A person wants a reply draft written again, their way ("shorter, and offer the tasting")."""
+        with self.sf.begin() as s:
+            c, m = self._locked_message(s, message_id)
+            if m.status != "draft":
+                return f"already_{m.status}"
+            if m.answers_message_id is None:
+                return "not_a_reply"
+            m.status = "cancelled"
+            s.add(Approval(message_id=m.id, decision="redraft", decided_by=by, created_at=self.now()))
+            kind = "nudge" if (m.idempotency_key or "").startswith("nudge:") else "answer"
+            self._job(
+                s, "reply_draft", contact_id=c.id, answers=m.answers_message_id, kind=kind, guidance=how[:500]
+            )
+            return "redrafting"
 
     def _h_resume(self, p: dict) -> None:
         with self.sf.begin() as s:

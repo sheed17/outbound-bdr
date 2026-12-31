@@ -319,7 +319,7 @@ def test_reply_naming_a_day_we_did_not_offer_is_rejected():
 def test_reply_may_use_offered_times_and_their_words():
     offer = (datetime(2027, 1, 6, 18, tzinfo=UTC), datetime(2027, 1, 7, 22, tzinfo=UTC))
     body = (
-        "Hi Dana,\n\nThanks for the note about the Howard St. move. "
+        "Hi Dana,\n\nCongrats on the Howard St. move. "
         "Would Wednesday, January 6 at 10:00 AM PT work? It would be a Google Meet, and I'd send the invite."
     )
     llm, w = reply_writer(reply(body))
@@ -331,7 +331,7 @@ def test_reply_may_use_offered_times_and_their_words():
         "answer",
         offer,
     )
-    assert d.body == body and d.template == "reply@v3"
+    assert d.body == body and d.template == "reply@v4"
     assert "Wednesday, January 6 at 10:00 AM PT" in llm.calls[0]["user"]
 
 
@@ -361,9 +361,9 @@ def _meeting_reply(*bodies, read=None):
 
 
 GOOD_MEETING = (
-    "Hi Dana,\n\nThanks for getting back to me. Tuesday at 10am PT should work on our side. "
+    "Hi Dana,\n\nTuesday at 10am PT should work on our side. "
     "It will be a short Google Meet, and a calendar invite with the link will confirm it. "
-    "If you meant another time zone, just let me know."
+    "If you meant another time zone, tell me."
 )
 
 
@@ -397,7 +397,7 @@ def test_a_meeting_reply_breaking_a_rule_is_retried(bad, problem):
 
 
 def test_their_own_time_zone_needs_no_pt():
-    body = GOOD_MEETING.replace(" PT", "").replace(" If you meant another time zone, just let me know.", "")
+    body = GOOD_MEETING.replace(" PT", "").replace(" If you meant another time zone, tell me.", "")
     r = ReplyRead(category="meeting", confidence=0.95, timezone="America/New_York")
     llm, write = _meeting_reply(body, read=r)
     assert write().body == body
@@ -702,8 +702,8 @@ def test_reader_drops_a_suggested_time_in_the_past_or_far_off(when):
 
 BOOKED_AT = datetime(2027, 1, 5, 18, tzinfo=UTC)  # Tuesday, January 5 at 10:00 AM PT
 GOOD_BOOKED = (
-    "Hi Dana,\n\nThanks for getting back to me. Tuesday, January 5 at 10:00 AM PT works, and I've sent "
-    "a Google Meet invite for it. If you meant another time zone, just let me know."
+    "Hi Dana,\n\nTuesday, January 5 at 10:00 AM PT works, and I've sent "
+    "a Google Meet invite for it. If you meant another time zone, tell me."
 )
 
 
@@ -718,7 +718,7 @@ def test_a_booked_meeting_is_confirmed_at_exactly_that_time():
     llm, write = _booked_reply(GOOD_BOOKED)
     assert write().body == GOOD_BOOKED
     assert "<booked>\nTuesday, January 5 at 10:00 AM PT\n</booked>" in llm.calls[0]["user"]
-    assert "the invite is already on its way" in llm.calls[0]["system"]
+    assert "the invite is already sent" in llm.calls[0]["system"]
 
 
 def test_a_booked_reply_naming_another_time_is_retried():

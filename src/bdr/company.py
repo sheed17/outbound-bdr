@@ -45,12 +45,19 @@ class Bdr(BaseModel):
     slack_id: str = ""
 
 
+class ReplyExample(BaseModel):
+    when: str
+    them: str
+    us: str
+
+
 class CompanyProfile(BaseModel):
     name: str
     slug: str
     pitch: str
     phase_3_pitch: str
     product_facts: list[str]
+    reply_examples: list[ReplyExample] = []  # how our best reps answer: the writer copies the manner
     sender_name: str
     sender_domains: list[str]
     signoff: SignOff
@@ -104,4 +111,7 @@ class CompanyProfile(BaseModel):
 
 def load_company(slug: str) -> CompanyProfile:
     data = yaml.safe_load((COMPANIES_DIR / f"{slug}.yaml").read_text())
+    examples = COMPANIES_DIR / slug / "replies.yaml"
+    if examples.exists():
+        data["reply_examples"] = yaml.safe_load(examples.read_text())["examples"]
     return CompanyProfile.model_validate(data)
