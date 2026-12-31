@@ -75,3 +75,10 @@ def test_no_key_means_no_search_client():
 
     assert search_for(Settings(_env_file=None)) is None
     assert isinstance(search_for(S), TavilySearch)
+
+
+def test_a_start_date_is_sent_as_a_day(api):
+    api.respond(json={"results": []})
+    TavilySearch(S).search("x", topic="news", since=date(2026, 10, 1))
+    body = api.calls[0].request.content.decode().replace(" ", "")
+    assert '"start_date":"2026-10-01"' in body and '"topic":"news"' in body

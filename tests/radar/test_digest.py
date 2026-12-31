@@ -272,3 +272,23 @@ def test_unchecked_items_wait_while_search_is_off_and_lapse_after_30_days(db):
     search = FakeSearch()
     run(db, [Given("sf_businesses")], search, today=date(2027, 2, 2))  # 34 days later
     assert search.used == 0
+
+
+def test_two_permits_the_judge_finds_are_one_company_are_posted_once(db):
+    from test_filter import permit
+
+    one = permit(external_id="p1", address="300 California St", description="office ti, floor 5")
+    two = permit(external_id="p2", address="300 California St", description="office ti, floor 6")
+    url = "https://news.example/1"
+    v = Verdict(
+        event_type="move", company_basis="named_in_source", company_name="Acme 1 Robotics",
+        claims=[Claim(text="lease", url=url, quote="Acme 1 Robotics signed a lease at 300 California St")],
+        source_urls=[url], why_now="x", confidence=0.9,
+    )  # fmt: skip
+    page = Source(url, "Acme", "Acme 1 Robotics signed a lease at 300 California St.", date(2026, 12, 20))
+    result, _ = run(
+        db, [Given("sf_permits", one, two)], FakeSearch(results={"300 California": [page]}), [v, v]
+    )
+    assert posts(db)[0].count("Acme 1 Robotics") == 1 and result.shown == 1
+    items = db.scalars(select(RadarItem)).all()
+    assert len(items) == 2 and all("name:acme 1 robotics|san francisco" in i.keys for i in items)

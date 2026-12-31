@@ -18,7 +18,7 @@ from bdr.jobs import Handler, Reschedule, ServiceDown, enqueue
 from bdr.models import ExternalRef, RadarItem, RawRecord
 from bdr.radar.evidence import search_evidence
 from bdr.radar.feeds import Feed, OfficeSignal, default_since, ingest
-from bdr.radar.filter import Candidate, _keys, is_candidate, merge
+from bdr.radar.filter import Candidate, _keys, is_candidate, merge, normal_city, normal_name
 from bdr.radar.judge import Judge, Judged, judge
 
 MAX_ITEMS = 15
@@ -58,6 +58,11 @@ def _link(url: str) -> str:
 
 def _keys_of(c: Candidate) -> set[str]:
     return set().union(*(_keys(s) for s in c.signals))
+
+
+def _found_key(c: Candidate, j: Judged) -> str | None:
+    name = normal_name(j.company_name)
+    return f"name:{name}|{normal_city(c.city)}" if name and j.checked else None
 
 
 def _past(session: Session, today: date) -> tuple[set[str], list[set[str]]]:
@@ -140,7 +145,7 @@ def run_radar(
         web: list[Source] = []
         if searching:
             try:
-                web = search_evidence(search, c)
+                web = search_evidence(search, c, today)
             except SearchCapReached:
                 searching = False
                 notes.append(f"Search stopped at the {search.cap}-search cap; the rest are not checked.")
@@ -161,8 +166,14 @@ def run_radar(
         judged.append((c, j))
 
     ids: dict[int, int] = {}
+    named: set[str] = set()
     for c, j in judged:
-        keys = sorted(_keys_of(c))
+        found = _found_key(c, j)  # the tenant the judge found joins the merge keys
+        keys = sorted(_keys_of(c) | ({found} if found else set()))
+        if found and found in named:  # a second permit for the same company today: stored, posted once
+            j.shown = j.actionable = False
+            j.problems.append("same company as another item today")
+        named |= {found} if found else set()
         ids[id(c)] = session.scalar(
             insert(RadarItem)
             .values(
