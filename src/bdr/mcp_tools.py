@@ -117,7 +117,7 @@ def _story(s: Session, c: Contact) -> list[str]:
         f"## {_name(c)}{f', {_clean(c.title)}' if c.title else ''} at {_clean(co.name)} ({_clean(c.email)})",
         f"State: {c.state.value}, {c.step} of {c.max_step} emails sent"
         + (f", waiting on a person ({c.open_decision})" if c.open_decision else ""),
-        f"Phone: {c.phone or 'none'}. Hears from: {c.sender or 'not chosen yet'}",
+        f"Phone: {_clean(c.phone) or 'none'}. Hears from: {c.sender or 'not chosen yet'}",
     ]
     for t in s.scalars(
         select(Trigger).where(Trigger.company_id == co.id).order_by(Trigger.occurred_on.desc())
@@ -163,7 +163,8 @@ def look_up(s: Session, query: str) -> str:
     out = []
     for co in companies:
         notes = s.scalars(select(Note).where(Note.company_id == co.id).order_by(Note.id)).all()
-        out += [f"# {_clean(co.name)} ({co.domain or 'no domain'}), BDR: {co.bdr or 'none yet'}"]
+        domain, bdr = _clean(co.domain) or "no domain", _clean(co.bdr) or "none yet"
+        out += [f"# {_clean(co.name)} ({domain}), BDR: {bdr}"]
         out += [f"Note from <@{n.by}>: {_theirs(n.text)}" for n in notes]
     for c in contacts:
         out += _story(s, c) + [""]
@@ -173,7 +174,7 @@ def look_up(s: Session, query: str) -> str:
 def who_needs_a_person(s: Session, now: datetime) -> str:
     lines = []
     for c in s.scalars(select(Contact).where(Contact.open_decision.is_not(None)).order_by(Contact.id)):
-        lines.append(f"🙋 {_who(s, c)} ({c.email}): {c.open_decision.replace('_', ' ')}")
+        lines.append(f"🙋 {_who(s, c)} ({_clean(c.email)}): {c.open_decision.replace('_', ' ')}")
     for m in s.scalars(select(Message).where(Message.status == "draft").order_by(Message.created_at)):
         c = s.get(Contact, m.contact_id)
         age = int((now - m.created_at).total_seconds() // 60)
@@ -182,7 +183,9 @@ def who_needs_a_person(s: Session, now: datetime) -> str:
     for t in s.scalars(select(CallTask).where(CallTask.status == "open").order_by(CallTask.due_at)):
         c = s.get(Contact, t.contact_id)
         why = t.reason.replace("_", " ")
-        lines.append(f"📞 Call {_who(s, c)} at {c.phone or 'no number'}: {why}, due {_local(t.due_at)}")
+        lines.append(
+            f"📞 Call {_who(s, c)} at {_clean(c.phone) or 'no number'}: {why}, due {_local(t.due_at)}"
+        )
     paused = s.get(Flag, "sending_paused")
     head = "⏸️ Sending is paused.\n" if paused and paused.value == "true" else ""
     return head + ("\n".join(lines) if lines else "Nobody needs a person right now.")
