@@ -528,3 +528,11 @@ def test_a_meeting_hubspot_cannot_find_is_never_made_again(hs):
     hs.post("/crm/objects/2026-09/meetings/search").respond(json={"total": 0, "results": []})
     with pytest.raises(RuntimeError, match="no meeting"):
         crm().update_meeting("crm_deal:1:1", datetime(2027, 2, 11, 18, tzinfo=UTC), "COMPLETED")
+
+
+def test_a_deal_made_before_the_company_link_gets_its_primary_company(hs):
+    put = hs.put("/crm/objects/2026-09/deals/d-1/associations/companies/co-9").respond(json={})
+    crm().link_deal_company("d-1", "co-9")
+    assert json.loads(put.calls[0].request.content) == [
+        {"associationCategory": "HUBSPOT_DEFINED", "associationTypeId": 5}
+    ]

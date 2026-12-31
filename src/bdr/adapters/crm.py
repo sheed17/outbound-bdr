@@ -29,6 +29,7 @@ class Crm(Protocol):
     def complete_call_task(self, task_id: str) -> None: ...
     def update_meeting(self, key: str, starts_at, outcome: str) -> None: ...  # `key` is the deal's
     def link_company(self, contact_hs_id: str, company) -> str: ...  # finds or makes it; primary link
+    def link_deal_company(self, deal_id: str, company_id: str) -> None: ...  # a deal made before the link
 
 
 class FakeCrm:
@@ -92,3 +93,15 @@ class FakeCrm:
     def link_company(self, contact_hs_id: str, company) -> str:
         self.companies = getattr(self, "companies", {})
         return self.companies.setdefault(company.name, f"hs-company-{next(self._ids)}")
+
+    @property
+    def deal_companies(self) -> dict[str, str]:
+        return getattr(self, "_deal_companies", {})
+
+    @property
+    def deal_links(self) -> int:
+        return getattr(self, "_deal_links", 0)
+
+    def link_deal_company(self, deal_id: str, company_id: str) -> None:
+        self._deal_companies = {**self.deal_companies, deal_id: company_id}
+        self._deal_links = self.deal_links + 1
