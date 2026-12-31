@@ -176,6 +176,21 @@ How this system can break and what it must do instead. From a stress test of all
 | 133 | ALF goes live where HubSpot already posts each deal to the team channel | ALF never posts a second; it only sets the deal fields | Slack log |
 | 134 | The worker restarts and a log job runs again | One line per event (deduped per email, reply and booking) | Slack log |
 | 131 | A note names more than one person or company | Not saved; ALF asks which one | MCP v1 |
+| 141 | Someone booked asks for another time | The same event is moved, then the reply goes. Never a second event or deal | Meetings |
+| 142 | The new time is taken between the draft and the click | Nothing moves or is sent; a new answer offers two free times | Meetings |
+| 143 | Google times out while moving or cancelling | Tried once. The next try reads the event first, so a change that worked is never repeated | Meetings |
+| 144 | Google refuses a move or cancel | No email goes out; the BDR is pinged to do it by hand | Meetings |
+| 145 | Someone booked asks to cancel | The BDR is pinged at once; on approval the event goes, then one note offers two times | Meetings |
+| 146 | They confirm the time they already have | Not a change; the meeting and its reminder stay | Meetings |
+| 147 | "Can we push this to March?" from someone booked | A person picks the date | Meetings |
+| 148 | They decline the invite and also email a new time | One answer, to the email. The decline starts no second note | Meetings |
+| 149 | A guest declines, or the event is deleted | A person is pinged once and one rebooking note is drafted | Meetings |
+| 150 | The account executive declines | A person is pinged once; the prospect hears nothing | Meetings |
+| 151 | Someone moves the event by hand on the calendar | ALF follows it: reminder, record and HubSpot take the new time | Meetings |
+| 152 | The guest forwarded the invite to someone off ALLOWED_RECIPIENTS | Moving or cancelling is refused in proof, since it would email them | Meetings |
+| 153 | Someone booked unsubscribes | Permanent. No reminder or note; a person decides about the meeting | Meetings |
+| 154 | A no-show was booked by phone and there is no email thread | A person calls; no note is drafted | Meetings |
+| 155 | Nobody says if the meeting was held | One quiet line at 5:30 PM PT that day, with no ping | Meetings |
 
 ## Accepted for now
 
