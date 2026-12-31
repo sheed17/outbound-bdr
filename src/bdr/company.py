@@ -59,6 +59,7 @@ class CompanyProfile(BaseModel):
     )
     quiet_days: list[str] = []
     do_not_pitch: list[str] = []
+    max_bay_area_employees: int = 250  # cold outreach only (rule 11); never applied to people who come to us
     outsourced_employers: list[str] = []
     approved_customer_names: list[str] = []
     # The calendar meetings are booked on. It must be a sending inbox: its Gmail sign-in also allows the

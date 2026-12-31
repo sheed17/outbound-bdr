@@ -7,6 +7,7 @@ from bdr.config import get_settings
 from bdr.db import Base
 
 import bdr.models  # noqa: F401  register tables  # isort: skip
+import bdr.outbound.tables  # noqa: F401  # isort: skip
 
 config = context.config
 target_metadata = Base.metadata
