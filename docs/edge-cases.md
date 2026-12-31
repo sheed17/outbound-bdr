@@ -178,6 +178,16 @@ How this system can break and what it must do instead. From a stress test of all
 | 131 | A note names more than one person or company | Not saved; ALF asks which one | MCP v1 |
 | 141 | A meeting booked by email closes an open call task | Not counted as a call or as a meeting from a call | P4 T6 |
 | 142 | The worker is down at the Friday report time, or Friday is a quiet day | Posted on the next business day about Friday's week; a quiet Friday is skipped | P4 T6 |
+| 141 | A fact in memory was a joke, a guess or only the model's idea | Kept as uncertain; never used in an email | P5 T1 |
+| 142 | The model quotes words that aren't in the message, or adds a name or number | No quote, no memory; an added detail falls back to their exact words | P5 T1 |
+| 143 | A reply mentions surgery, family, religion or politics | Not stored as a memory | P5 T1 |
+| 144 | An older message is read after a newer one | Kept as history; the newer statement stays believed | P5 T1 |
+| 145 | Someone else answers in the contact's thread | Remembered as uncertain and under their own address, not as the contact's words | P5 T1 |
+| 146 | They switched vendors after telling us when the contract ends | The old date is replaced; a comeback not yet sent is withdrawn with its reason | P5 T3 |
+| 147 | The model is down or memory fails | Its own job retries; replies and sending carry on | P5 T1 |
+| 148 | A comeback's follow-up would land in the old sequence's thread | Each sequence follows its own first email | P5 T3 |
+| 149 | A company trigger has no date | A dated one is used first, so a comeback's email gives the right reason | P5 T3 |
+| 150 | The worker was down for several mornings | One comeback run for today; the missed days are not replayed | P5 T3 |
 
 ## Accepted for now
 

@@ -6,6 +6,7 @@ from alembic import context
 from bdr.config import get_settings
 from bdr.db import Base
 
+import bdr.memory.comebacks  # noqa: F401  register tables  # isort: skip
 import bdr.models  # noqa: F401  register tables  # isort: skip
 
 config = context.config

@@ -13,6 +13,7 @@ from bdr.clock import PT
 from bdr.company import CompanyProfile
 from bdr.config import Settings
 from bdr.jobs import enqueue
+from bdr.memory.recall import dossier
 from bdr.models import CallTask, Company, Contact, ExternalRef, Flag, Message, Note, Trigger
 from bdr.rules import body_without_footer
 from bdr.states import State
@@ -123,6 +124,9 @@ def _story(s: Session, c: Contact) -> list[str]:
         + (f", waiting on a person ({c.open_decision})" if c.open_decision else ""),
         f"Phone: {c.phone or 'none'}. Hears from: {c.sender or 'not chosen yet'}",
     ]
+    known = dossier(s, co.id, c.id)
+    if known.remembers:
+        lines += ["What we know:", *(f"- {_theirs(x)}" for x in known.as_text().splitlines())]
     for t in s.scalars(
         select(Trigger).where(Trigger.company_id == co.id).order_by(Trigger.occurred_on.desc())
     ):
@@ -290,15 +294,18 @@ def save_note(sf: sessionmaker[Session], user: str, about: str, text: str) -> st
                 return f"I have no record of {about!r}. Use an email, a name or a company."
             return "That matches more than one: " + "; ".join(t[2] for t in targets) + ". Be more specific."
         kind, ident, label = targets[0]
-        s.add(
-            Note(
-                contact_id=ident if kind == "contact" else None,
-                company_id=ident if kind == "company" else None,
-                text=text,
-                by=user,
-                created_at=datetime.now(UTC),
-            )
+        note = Note(
+            contact_id=ident if kind == "contact" else None,
+            company_id=ident if kind == "company" else None,
+            text=text,
+            by=user,
+            created_at=datetime.now(UTC),
         )
+        s.add(note)
+        s.flush()
+        if note.contact_id or note.company_id:  # a note on nobody is a style lesson, not account memory
+            job = {"source_type": "note", "source_id": note.id}
+            enqueue(s, "remember", job, dedupe_key=f"remember:note:{note.id}")
     return f"Saved on {label}."
 
 
