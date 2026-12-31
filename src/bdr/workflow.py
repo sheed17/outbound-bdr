@@ -133,7 +133,15 @@ MAIL_POLL_EVERY = timedelta(minutes=15)
 DEMO_MAIL_POLL_EVERY = timedelta(minutes=1)  # demo mode: replies show up without a long wait
 MAIL_POLL_STALE = timedelta(minutes=60)  # a provider not heard from for this long stops cold sends
 TRIAL_WARNING_DAYS = 5
-CALL_ORDER = {"interested_reply": 1, "promised_date": 2, "top_company": 3, "follow_up": 4, "no_answer": 5}
+URGENT_CALLS = ("interested_reply", "call_first")
+CALL_ORDER = {
+    "call_first": 0,
+    "interested_reply": 1,
+    "promised_date": 2,
+    "top_company": 3,
+    "follow_up": 4,
+    "no_answer": 5,
+}
 
 
 def mailbox(email: str) -> str:
@@ -188,6 +196,7 @@ class Workflow:
             "decision_card": self._h_decision_card,
             "booking_card": self._h_booking_card,
             "call_card": self._h_call_card,
+            "call_first_card": self._h_call_first_card,
             "mail_pause": self._h_mail_pause,
             "crm_upsert": self._h_crm_upsert,
             "crm_log_email": self._h_crm_log_email,
@@ -1276,12 +1285,80 @@ class Workflow:
                 words=m.body,
                 note=f"{local} ({theirs})",
             )
+        elif self._call_first(c, r, cat):
+            answers_at = add_working_hours(self.now(), self.settings.call_first_minutes / 60, self.settings)
+            self._job(s, "reply_draft", run_at=answers_at, contact_id=c.id, answers=m.id, kind="answer")
+            self._call_task(s, c, "call_first", self.now(), card=False)
+            self._job(
+                s, "call_first_card", contact_id=c.id, message_id=m.id, answers_at=answers_at.isoformat()
+            )
+            return
         else:
             self._job(s, "reply_draft", contact_id=c.id, answers=m.id, kind="answer")
         if cat in INTERESTED:
             self._call_task(s, c, "interested_reply", self.now() + timedelta(hours=1))
         if cat == "referral" and r.referred_email:
             self._referral(s, c, r)
+
+    def _call_first(self, c: Contact, r: ReplyRead, cat: str) -> bool:
+        """A "not now", or interest with nothing asked: a call books more of these than an email does. A
+        clear question, a meeting or a concern is answered at once, and a person calls as well."""
+        vague = cat == "soft_no" or (cat == "question" and not r.open_questions)
+        can_call = c.role == "main" and bool(c.phone) and not c.do_not_call
+        return self.settings.call_first_minutes > 0 and vague and can_call
+
+    def _h_call_first_card(self, p: dict) -> None:
+        with self.sf() as s:
+            c, m = s.get(Contact, p["contact_id"]), s.get(Message, p["message_id"])
+            if self._open_call(s, c.id) is None:
+                return
+            co = s.get(Company, c.company_id)
+        owner = next(
+            (b.slack_id for b in self.company.bdrs if co.bdr in (b.name, b.value) and b.slack_id),
+            self.settings.reply_owner_slack_id,
+        )
+        at = datetime.fromisoformat(p["answers_at"])
+        self.chat.post_call_first(c, co.name, m.category, m.body or "", owner, at)
+
+    def take_call(self, contact_id: int, by: str) -> str:
+        """ "I've got it" on a call-now card: ALF holds its answer and that person owns the conversation."""
+        with self.sf.begin() as s:
+            c = self._lock(s, contact_id)
+            if c.state is not State.CONVERSING:
+                return f"already_{c.state.value}"
+            if c.open_decision == "owner_handling":
+                return "already_taken"
+            last_in = select(func.max(Message.id)).where(
+                Message.contact_id == c.id, Message.direction == "in"
+            )
+            answered = s.scalar(
+                select(
+                    exists().where(
+                        Message.contact_id == c.id,
+                        Message.answers_message_id == last_in.scalar_subquery(),
+                        Message.status.in_(("approved", "sending", "queued", "sent", "needs_human")),
+                    )
+                )
+            )
+            if answered:
+                return "already_answered"
+            self._cancel_unsent(s, c)
+            self._cancel_timers(s, c.id, kinds=("decision_reminder",))
+            self._owner_handles(s, c)
+            return "taken"
+
+    def _answer_now(self, s: Session, contact_id: int) -> None:
+        """They didn't pick up, so ALF stops waiting for a call and writes back."""
+        s.execute(
+            update(Job)
+            .where(
+                Job.kind == "reply_draft",
+                Job.status == "pending",
+                Job.payload["contact_id"].as_string() == str(contact_id),
+                Job.run_at > self.now(),
+            )
+            .values(run_at=self.now())
+        )
 
     def _referral(self, s: Session, c: Contact, r: ReplyRead) -> None:
         email = r.referred_email.strip().lower()
@@ -1442,7 +1519,9 @@ class Workflow:
 
     # ------------------------------------------------------------------ calls and bookings
 
-    def _call_task(self, s: Session, c: Contact, reason: str, due_at: datetime) -> CallTask | None:
+    def _call_task(
+        self, s: Session, c: Contact, reason: str, due_at: datetime, card: bool = True
+    ) -> CallTask | None:
         if c.role != "main" or not c.phone or c.do_not_call:
             return None
         open_task = s.scalars(
@@ -1463,7 +1542,8 @@ class Workflow:
         s.add(task)
         s.flush()
         self._job(s, "crm_call_task", dedupe=f"crm_call_task:{task.id}", contact_id=c.id, task_id=task.id)
-        self._job(s, "call_card", contact_id=c.id, task_id=task.id)
+        if card:
+            self._job(s, "call_card", contact_id=c.id, task_id=task.id)
         return task
 
     def on_call_outcome(self, contact_id: int, outcome: str, starts_at: datetime | None = None) -> None:
@@ -1489,6 +1569,7 @@ class Workflow:
                 )
             if outcome == "no_answer":
                 self._fire(s, c, Event.CALL_NO_ANSWER)
+                self._answer_now(s, c.id)
             elif outcome == "connected":
                 if self._fire(s, c, Event.CALL_CONNECTED) is State.HUMAN_HOLD:
                     self._cancel_unsent(s, c)
@@ -1781,8 +1862,8 @@ class Workflow:
                 if reason:
                     last = self._last_sent(s, c.id) or now
                     candidates.append((CALL_ORDER[reason], -last.timestamp(), c, reason))
-            urgent = [t for t in open_tasks if t.reason == "interested_reply"]
-            others = sorted((t for t in open_tasks if t.reason != "interested_reply"), key=lambda t: t.due_at)
+            urgent = [t for t in open_tasks if t.reason in URGENT_CALLS]
+            others = sorted((t for t in open_tasks if t.reason not in URGENT_CALLS), key=lambda t: t.due_at)
             room = max(capacity - len(others), 0)
             for _, _, c, reason in sorted(candidates, key=lambda x: (x[0], x[1]))[:room]:
                 others.append(self._call_task(s, c, reason, start_of_day))

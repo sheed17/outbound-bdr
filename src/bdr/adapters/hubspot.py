@@ -37,6 +37,7 @@ TO_CONTACT = {"tasks": 204, "emails": 198, "deals": 3, "meetings": 200}  # HUBSP
 CONTACT_TO_PRIMARY_COMPANY, DEAL_TO_PRIMARY_COMPANY = 1, 5  # HubSpot's associations v4 guide
 REASON_WORDS = {
     "interested_reply": "Interested reply",
+    "call_first": "Said not now, call today",
     "promised_date": "Date they gave us",
     "top_company": "Top company",
     "follow_up": "Follow up",

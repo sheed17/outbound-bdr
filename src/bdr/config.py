@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     approver_slack_ids: str = ""
     admin_slack_ids: str = ""
     calls_per_day: int = 50
+    call_first_minutes: int = 30  # a "not now" waits this long (working time) for a BDR to call; 0 is off
     reply_owner_slack_id: str = ""
     reply_backup_slack_id: str = ""
     # ALF's MCP server: people sign in with Slack (the same Slack app). Empty means the server is off.

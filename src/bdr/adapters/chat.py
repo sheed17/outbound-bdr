@@ -21,6 +21,7 @@ class Chat(Protocol):
     ) -> None: ...  # a reply's card carries its call task in the Slack thread under it
     def post_in_thread(self, channel: str, ts: str, text: str) -> None: ...
     def post_call_card(self, contact, brief: str) -> None: ...
+    def post_call_first(self, contact, company_name, kind, their_words, owner, answers_at) -> None: ...
     def post_booking_card(self, contact, starts_at, their_words: str) -> None: ...
     def post_decision_card(
         self, contact, reason: str, text: str
@@ -36,6 +37,7 @@ class FakeChat:
     def __init__(self):
         self.approvals: list[int] = []
         self.call_cards: list[tuple[str, str]] = []
+        self.call_first: list[tuple[str, str, object]] = []  # email, who was pinged, when ALF answers
         self.booking_cards: list[tuple[str, object, str]] = []
         self.decision_cards: list[tuple[str, str, str]] = []
         self.alerts: list[str] = []
@@ -56,6 +58,9 @@ class FakeChat:
 
     def post_call_card(self, contact, brief) -> None:
         self.call_cards.append((contact.email, brief))
+
+    def post_call_first(self, contact, company_name, kind, their_words, owner, answers_at) -> None:
+        self.call_first.append((contact.email, owner, answers_at))
 
     def post_booking_card(self, contact, starts_at, their_words) -> None:
         self.booking_cards.append((contact.email, starts_at, their_words))
@@ -351,6 +356,25 @@ def call_blocks(contact, brief: str) -> list[dict]:
     ]
 
 
+def call_first_blocks(
+    contact, company_name, kind, their_words, owner, answers_at, company=None
+) -> list[dict]:
+    """A reply worth a call before ALF writes back: who, the number, their words, and ALF's own deadline."""
+    ping = f"<@{owner}> " if owner else ""
+    return [
+        md(f"📞 {ping}*Call now:* {_who(contact, company_name)} at *{esc(contact.phone or 'no number')}*"),
+        md(KIND.get(kind, "⚪ Replied")),
+        plain(f"\u201c{_their_words(their_words, company)}\u201d"),
+        note(f"If nobody takes it, ALF answers by email at {when_text(answers_at)}."),
+        actions(
+            button("I've got it", "take_call", contact.id, "primary"),
+            button("No answer", "call_no_answer", contact.id),
+            button("Booked", "call_booked", contact.id),
+            button("Stop", "call_stop", contact.id, "danger"),
+        ),
+    ]
+
+
 def decision_blocks(contact, reason: str, text: str) -> list[dict]:
     blocks = [md(f"*Needs a person* ({esc(reason)}): {_who(contact)} ({esc(contact.email)})"), plain(text)]
     if reason == "owner_handling":
@@ -399,6 +423,10 @@ class SlackChat:
 
     def post_call_card(self, contact, brief) -> None:
         self._post(f"Call {contact.email}", call_blocks(contact, brief))
+
+    def post_call_first(self, contact, company_name, kind, their_words, owner, answers_at) -> None:
+        blocks = call_first_blocks(contact, company_name, kind, their_words, owner, answers_at, self.company)
+        self._post(f"Call {contact.email} now", blocks)
 
     def post_booking_card(self, contact, starts_at, their_words) -> None:
         self._post(f"Meeting with {contact.email}", booking_blocks(contact, starts_at, their_words))

@@ -37,6 +37,7 @@ class Harness:
         self.mailer, self.crm, self.chat = FakeMailer(), FakeCrm(), FakeChat()
         self.writer, self.reader = FakeWriter(), FakeReader()
         settings.setdefault("allowed_recipients", ",".join(TEST_INBOXES))
+        settings.setdefault("call_first_minutes", 0)  # on only in test_call_first.py
         self.settings = Settings(_env_file=None, **settings)
         self.calendar = FakeCalendar(allowed=self.settings.allowed_recipient_set) if calendar else None
         self.wf = Workflow(

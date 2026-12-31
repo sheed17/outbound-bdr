@@ -21,7 +21,15 @@ from bdr.rules import body_without_footer, copy_problems, ending, with_footer
 log = logging.getLogger(__name__)
 
 MESSAGE_BUTTONS = ("approve", "reject", "handle_myself")
-CONTACT_BUTTONS = ("stop_contact", "call_no_answer", "call_booked", "call_stop", "hand_back", "close")
+CONTACT_BUTTONS = (
+    "stop_contact",
+    "call_no_answer",
+    "call_booked",
+    "call_stop",
+    "take_call",
+    "hand_back",
+    "close",
+)
 HELP = "Usage: `/bdr pause` stops all sending at once. `/bdr resume` (admins only) starts it again."
 
 
@@ -299,6 +307,12 @@ def chat_action_handlers(wf, chat) -> dict:
                 text = f"Already booked for {when_text(at)} by {f'<@{who}>' if who else 'someone else'}."
             else:
                 text = "Not booked: this person is suppressed."
+        elif action == "take_call":
+            text = {
+                "taken": f"<@{by}> has this one. ALF writes nothing until it is handed back.",
+                "already_answered": "ALF already answered by email. A call is still welcome.",
+                "already_taken": "Someone already has this one.",
+            }.get(wf.take_call(cid, by), "This conversation is already closed.")
         elif action.startswith("call_"):
             outcome = {"call_no_answer": "no_answer", "call_booked": "booked", "call_stop": "stop"}[action]
             wf.on_call_outcome(cid, outcome)
