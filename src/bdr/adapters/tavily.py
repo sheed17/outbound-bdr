@@ -71,6 +71,7 @@ class TavilySearch(_Capped):
         days: int | None = None,
         domains: list[str] | tuple[str, ...] = (),
         max_results: int = 5,
+        since: date | None = None,
     ) -> list[Source]:
         self._spend()
         body: dict = {"query": query, "topic": topic, "search_depth": "basic", "max_results": max_results}
@@ -78,6 +79,8 @@ class TavilySearch(_Capped):
             body["time_range"] = "week" if days <= 7 else "month" if days <= 31 else "year"
         if domains:
             body["include_domains"] = list(domains)
+        if since:
+            body["start_date"] = since.isoformat()
         try:
             r = self.http.post(API, json=body, headers={"Authorization": f"Bearer {self.key}"})
         except httpx.TransportError as e:
