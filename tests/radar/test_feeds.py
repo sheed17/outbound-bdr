@@ -17,6 +17,7 @@ from bdr.radar.feeds import (
     CKAN,
     SOCRATA,
     FeedShapeChanged,
+    OfficeSignal,
     SanJosePermits,
     SfBusinesses,
     SfPermits,
@@ -223,3 +224,56 @@ def test_the_command_prints_a_count_per_feed_and_survives_one_down(city):
     out = radar_fetch(35, feeds=[SfPermits(today=TODAY), SanJosePermits(today=TODAY)], today=TODAY)
     assert "DOWN  sf_permits" in out and re.search(r"sj_permits: \d+ records", out)
     assert "ADOBE, 321 PARK AV, San Jose, $13,000,000" in out
+
+
+# ------------------------------------------------------------------ radar-dedupe (relay 029)
+
+
+def test_only_a_move_into_issued_or_dead_is_news(db, permit):
+    filed = replace(permit, status="filed", kind="permit_filed")
+    ingest(db, Given(filed), SINCE)
+    assert ingest(db, Given(replace(filed, status="plancheck")), SINCE) == []  # a step, not news
+    assert db.scalar(select(RawRecord)).status == "plancheck"  # still remembered
+    issued = replace(filed, status="issued", kind="permit_issued")
+    assert ingest(db, Given(issued), SINCE) == [issued]
+    assert ingest(db, Given(replace(issued, status="complete")), SINCE) == []  # issued already
+    (gone,) = ingest(db, Given(replace(issued, status="expired")), SINCE)
+    assert gone.dead
+
+
+def test_two_runs_at_once_never_fail_on_the_same_record(db, permit, monkeypatch):
+    from bdr.radar import feeds
+
+    ingest(db, Given(permit), SINCE)
+    monkeypatch.setattr(feeds, "_known", lambda *a: {})  # the other run stored it after we looked
+    assert ingest(db, Given(permit), SINCE) == []
+    assert len(db.scalars(select(RawRecord)).all()) == 1
+
+
+def test_the_command_uses_do_not_pitch_and_shows_hand_offs(city, monkeypatch):
+    from bdr import cli
+
+    class Feed:
+        source, suspect = "given", None
+
+        def __init__(self, *s):
+            self.s = list(s)
+
+        def fetch(self, since):
+            return self.s
+
+    base = dict(
+        source="sf_businesses", kind="registered", address="1 Main St", city="San Francisco", zip=None,
+        event_date=TODAY, description="", source_url="https://x", status="open",
+    )  # fmt: skip
+    keep = OfficeSignal(
+        external_id="a", company_name="Ridgeline Labs Inc", owner_name="Ridgeline Labs Inc", **base
+    )
+    banned = OfficeSignal(external_id="b", company_name="Northlake Inc", owner_name="Northlake Inc", **base)
+    school = OfficeSignal(
+        external_id="c", company_name="Bay Prep Inc", owner_name="Bay Prep Inc", naics="6111", **base
+    )
+    monkeypatch.setattr(cli, "_do_not_pitch", lambda: ["Northlake"])
+    out = cli.radar_fetch(14, feeds=[Feed(keep, banned, school)], today=TODAY)
+    assert "Ridgeline Labs Inc" in out and "Northlake" not in out
+    assert "For a person (1):" in out and "Bay Prep Inc: school" in out

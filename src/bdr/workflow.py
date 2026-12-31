@@ -20,13 +20,13 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from bdr.adapters.calendar import Calendar, CalendarRefused, SlotTaken, event_id, is_free
+from bdr.adapters.calendar import Calendar, CalendarRefused, SlotTaken, event_id, is_free, without
 from bdr.adapters.chat import Chat, team_post_blocks
 from bdr.adapters.crm import Crm
 from bdr.adapters.mailer import InboundEmail, Mailer, MailEvent, MailRejected
 from bdr.agents.llm import DraftFailed, ModelCapReached
 from bdr.agents.reply_reader import Reader, ReplyRead
-from bdr.agents.writer import Writer, format_slot, same_opener
+from bdr.agents.writer import ReplyContext, Writer, format_slot, same_opener
 from bdr.autonomy import action_for, level_for, sure_enough_to_book, sure_enough_to_send
 from bdr.booking import bookable, call_prep_note, credit_for, free_offer, search_window
 from bdr.clock import (
@@ -41,6 +41,8 @@ from bdr.clock import (
 from bdr.company import CompanyProfile, load_company
 from bdr.config import Settings
 from bdr.jobs import Handler, Reschedule, ServiceDown, enqueue
+from bdr.meetings import CHANGE_JOBS, REMINDER, MeetingCare, note_kind
+from bdr.memory.recall import dossier
 from bdr.models import (
     Approval,
     CallTask,
@@ -50,11 +52,13 @@ from bdr.models import (
     Flag,
     Job,
     Message,
+    Note,
     Suppression,
     Trigger,
 )
 from bdr.rules import (
     PLAIN_UNSUBSCRIBE,
+    body_without_footer,
     copy_problems,
     layout,
     new_text,
@@ -97,6 +101,8 @@ TIMER_KINDS = (
     "decision_reminder",
     "booking_reminder",
     "book_and_send",
+    "meeting_reminder",
+    *CHANGE_JOBS,
 )
 # Jobs that can move a contact forward. Nudges, cards and CRM writes never do.
 ADVANCING_KINDS = (
@@ -113,6 +119,7 @@ ADVANCING_KINDS = (
     "booking_reminder",
     "book_and_send",
     "calendar_book",
+    *CHANGE_JOBS,
 )
 ENGAGED = ("meeting", "question", "objection", "referral", "soft_no")
 INTERESTED = ("meeting", "question", "objection")
@@ -133,7 +140,23 @@ MAIL_POLL_EVERY = timedelta(minutes=15)
 DEMO_MAIL_POLL_EVERY = timedelta(minutes=1)  # demo mode: replies show up without a long wait
 MAIL_POLL_STALE = timedelta(minutes=60)  # a provider not heard from for this long stops cold sends
 TRIAL_WARNING_DAYS = 5
-CALL_ORDER = {"interested_reply": 1, "promised_date": 2, "top_company": 3, "follow_up": 4, "no_answer": 5}
+URGENT_CALLS = ("interested_reply", "call_first", "no_show")
+CALL_ORDER = {
+    "call_first": 0,
+    "no_show": 0,
+    "interested_reply": 1,
+    "promised_date": 2,
+    "top_company": 3,
+    "main_line": 4,  # an email bounced: call the front desk
+    "follow_up": 4,
+    "no_answer": 5,
+}
+
+
+def team_lessons(s: Session, limit: int = 15) -> list[Note]:
+    """What teammates told ALF about how to work: notes that are on no person and no company."""
+    q = select(Note).where(Note.contact_id.is_(None), Note.company_id.is_(None))
+    return list(s.scalars(q.order_by(Note.id.desc()).limit(limit)))
 
 
 def mailbox(email: str) -> str:
@@ -142,7 +165,7 @@ def mailbox(email: str) -> str:
     return f"{local.split('+', 1)[0]}@{domain}"
 
 
-class Workflow:
+class Workflow(MeetingCare):
     def __init__(
         self,
         session_factory: sessionmaker[Session],
@@ -169,6 +192,7 @@ class Workflow:
             "draft": self._h_draft,
             "reply_draft": self._h_reply_draft,
             "card_approval": self._h_card_approval,
+            "drafts_ping": self._h_drafts_ping,
             "expire_draft": self._h_expire_draft,
             "nudge_draft": self._h_nudge_draft,
             "nudge_reply": self._h_nudge_reply,
@@ -188,6 +212,7 @@ class Workflow:
             "decision_card": self._h_decision_card,
             "booking_card": self._h_booking_card,
             "call_card": self._h_call_card,
+            "call_first_card": self._h_call_first_card,
             "mail_pause": self._h_mail_pause,
             "crm_upsert": self._h_crm_upsert,
             "crm_log_email": self._h_crm_log_email,
@@ -198,6 +223,7 @@ class Workflow:
             "crm_task_done": self._h_crm_task_done,
             "nightly_check": self._h_nightly_check,
             "mail_poll": self._h_mail_poll,
+            **self.meeting_handlers(),
         }
 
     # ------------------------------------------------------------------ helpers
@@ -226,7 +252,10 @@ class Workflow:
         self._job(s, "alert", dedupe=dedupe, text=text)
 
     def _log(self, s: Session, c: Contact, emoji: str, verb: str, dedupe: str, details: str = "") -> None:
-        """One line in ALF's channel naming the person and company (`✉️ Emailed Mike Tran, Ridgeline`)."""
+        """One line in ALF's channel naming the person and company (`✉️ Emailed Mike Tran, Ridgeline`).
+        With SLACK_STYLE=pings only bookings are posted; Claude has the full day."""
+        if self.settings.slack_style == "pings" and verb != "Booked":
+            return
         who = " ".join(x for x in (c.first_name, c.last_name) if x) or c.email
         co = s.get(Company, c.company_id)
         line = f"{emoji} {verb} {who}, {co.name}" if co else f"{emoji} {verb} {who}"
@@ -323,7 +352,9 @@ class Workflow:
 
     def _latest_trigger(self, s: Session, company_id: int) -> Trigger | None:
         return s.scalars(
-            select(Trigger).where(Trigger.company_id == company_id).order_by(Trigger.occurred_on.desc())
+            select(Trigger)
+            .where(Trigger.company_id == company_id)
+            .order_by(Trigger.occurred_on.desc().nulls_last())
         ).first()
 
     def _thread(self, s: Session, contact_id: int) -> list[Message]:
@@ -440,7 +471,8 @@ class Workflow:
                 contact_id=cid,
                 direction="out",
                 step=step,
-                subject=(self._thread_subject(s, c.id) if step > 1 else None) or draft.subject,
+                subject=(self._thread_subject(s, c.id, self._sequence_thread(s, c)) if step > 1 else None)
+                or draft.subject,
                 body=body,
                 status="draft",
                 template=draft.template,
@@ -456,6 +488,8 @@ class Workflow:
 
     def _goes_by_itself(self, s: Session, m: Message) -> bool:
         """Rule 1: on `auto` ALF approves its own draft. A reply only when it is sure about it."""
+        if note_kind(m) in ("cancelled", "rebook"):
+            return self._note_goes_by_itself(s, m)
         action = action_for(m)
         if level_for(self.settings, action) != "auto":
             return False
@@ -492,18 +526,29 @@ class Workflow:
 
     def _post_draft(self, s: Session, c: Contact, m: Message, nudge_at: datetime, kind: str) -> None:
         if self._goes_by_itself(s, m):
+            if self.settings.slack_style == "pings":  # it is in the day's activity; nobody needs to act
+                self._record_approval(s, c, m, "auto", self.now())
+                return
             self._record_approval(s, c, m, "auto", self.now())
             who = " ".join(x for x in (c.first_name, c.last_name) if x)
             at = s.get(Company, c.company_id).name
             if m.answers_message_id is None:
-                self._alert(s, f"Sending email {m.step} to {who} at {at} automatically.")
+                what = "the meeting reminder" if m.template == REMINDER else f"email {m.step}"
+                self._alert(s, f"Sending {what} to {who} at {at} automatically.")
             elif m.book_at is not None:
-                self._alert(s, f"Booking {who} at {at} for {format_slot(m.book_at)} automatically.")
+                doing = "Moving" if c.state is State.BOOKED else "Booking"
+                self._alert(s, f"{doing} {who} at {at} for {format_slot(m.book_at)} automatically.")
             else:
                 kind_read = (s.get(Message, m.answers_message_id).read or {}).get("category", "reply")
                 self._alert(s, f"Answered {who} at {at} automatically ({kind_read.replace('_', ' ')}).")
             return
-        self._job(s, "card_approval", dedupe=f"card:{m.id}:0", message_id=m.id)
+        if self.settings.slack_style == "pings" and m.answers_message_id is None:
+            at = self.now()  # one ping an hour, not one a draft
+            if not self.settings.demo_mode:
+                at = at.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+            self._job(s, "drafts_ping", run_at=at, dedupe=f"drafts_ping:{at.isoformat()}")
+        else:
+            self._job(s, "card_approval", dedupe=f"card:{m.id}:0", message_id=m.id)
         self._job(s, "expire_draft", run_at=m.expires_at, contact_id=c.id, message_id=m.id)
         self._job(s, kind, run_at=nudge_at, contact_id=c.id, message_id=m.id)
 
@@ -522,7 +567,21 @@ class Workflow:
         else:
             self.chat.post_approval(m, c, trigger, thread=seen, company_name=company_name)
 
+    def _h_drafts_ping(self, p: dict) -> None:
+        """One line for every first email and follow-up waiting, however many there are."""
+        with self.sf() as s:
+            n = s.scalar(
+                select(func.count())
+                .select_from(Message)
+                .where(Message.status == "draft", Message.answers_message_id.is_(None))
+            )
+        if n:
+            what = "email is" if n == 1 else "emails are"
+            self.chat.post_ping(f"✍️ {n} {what} ready for your OK. In Claude, say: show me your drafts.")
+
     def _h_nudge_draft(self, p: dict) -> None:
+        if self.settings.slack_style == "pings":
+            return  # the hourly ping already said so
         with self.sf() as s:
             m = s.get(Message, p["message_id"])
             if m.status == "draft":
@@ -548,6 +607,8 @@ class Workflow:
     def _expire(self, s: Session, c: Contact, m: Message) -> None:
         """An expired draft is never sent: it is cancelled and written again."""
         m.status = "cancelled"
+        if self._redraft_note(s, c, m):
+            return
         if m.answers_message_id is not None:
             if c.state is State.CONVERSING:
                 kind = "nudge" if (m.idempotency_key or "").startswith("nudge:") else "answer"
@@ -595,6 +656,8 @@ class Workflow:
         s.flush()
         if m.answers_message_id is None and c.state is State.AWAITING_APPROVAL:
             self._fire(s, c, Event.APPROVED)
+        if self._approved_note(s, c, m, approval.id, by):
+            return
         if m.book_at is not None:  # the invite first: the reply then tells the truth
             self._job(
                 s, "book_and_send", dedupe=f"book:{approval.id}", contact_id=c.id, message_id=m.id, by=by
@@ -814,9 +877,16 @@ class Workflow:
         if m.answers_message_id is not None:
             return []
         used = self._sent_today(s, inbox.email, now)
-        if (m.step or 1) == 1:  # follow-ups go first; new contacts get what is left
+        if m.step == 1:  # follow-ups go first; new contacts get what is left
             used += self._waiting(s, inbox.email, now, follow_ups=True)
         return ["inbox_daily_cap"] if used >= inbox.daily_limit else []
+
+    def _blockers(self, s: Session, c: Contact, m: Message, now: datetime) -> tuple[list[str], list[str]]:
+        """Why this reply may not go now: (temporary, permanent). Checked before the calendar changes."""
+        found = send_blockers(s, c, m, self.settings, company=self.company, now=now)
+        found += self._inbox_blockers(s, c, m, now)
+        temporary = [b for b in found if b in TEMPORARY_BLOCKERS]
+        return temporary, [b for b in found if b not in TEMPORARY_BLOCKERS]
 
     @staticmethod
     def _new_message_id(sender: str | None) -> str:
@@ -852,11 +922,15 @@ class Workflow:
     def _thread_ref(self, s: Session, c: Contact, m: Message) -> str | None:
         if m.answers_message_id is not None:
             return s.get(Message, m.answers_message_id).thread_ref
-        if m.step == 1:
-            return None
+        return None if m.step == 1 else self._sequence_thread(s, c)
+
+    @staticmethod
+    def _sequence_thread(s: Session, c: Contact) -> str | None:
+        """The thread this sequence's first email started. A comeback never continues the old one."""
         return s.scalar(
             select(Message.thread_ref)
             .where(Message.contact_id == c.id, Message.direction == "out", Message.status == "sent")
+            .where(Message.idempotency_key.like(f"{c.id}:{c.sequence_no}:%"))
             .where(Message.thread_ref.is_not(None))
             .order_by(Message.id)
             .limit(1)
@@ -1021,6 +1095,7 @@ class Workflow:
             m.rfc822_id = event.rfc822_id or m.rfc822_id
             self._job(s, "crm_log_email", dedupe=f"log:{m.id}", contact_id=c.id, message_id=m.id)
             what = f"email {m.step}" if m.answers_message_id is None else "our reply"
+            what = "meeting reminder" if m.template == REMINDER else what
             self._log(s, c, "✉️", "Emailed", f"sent:{m.id}", details=f"{what}: {m.subject or ''}")
             if m.answers_message_id is None:
                 c.step = max(c.step, m.step or 0)
@@ -1144,6 +1219,15 @@ class Workflow:
             if m.category is not None:
                 return
             self._route(s, c, m, result, p["sender"], p["unknown_sender"])
+            self._job(  # memory/jobs.py: its own job, so it can never hold up an answer
+                s,
+                "remember",
+                dedupe=f"remember:reply:{m.id}",
+                source_type="reply",
+                source_id=m.id,
+                said_by=p["sender"],
+                sure_who=not p["unknown_sender"],
+            )
 
     def _route(
         self, s: Session, c: Contact, m: Message, r: ReplyRead, sender: str, unknown_sender: bool
@@ -1179,6 +1263,8 @@ class Workflow:
             else:
                 self._hold(s, c, "sensitive", "A sensitive reply needs a person. No draft was made.")
             self._alert(s, f"<@{self.settings.reply_owner_slack_id}> {c.email} sent a sensitive reply.")
+        elif c.state is State.BOOKED and self._booked_reply(s, c, m, r, cat):
+            pass  # moving or cancelling their meeting
         elif cat in ("firm_no", "wrong_person"):
             self._stop(s, c, Event.REPLY_STOP, cat)
             if cat == "firm_no":
@@ -1276,12 +1362,83 @@ class Workflow:
                 words=m.body,
                 note=f"{local} ({theirs})",
             )
+        elif self._call_first(c, r, cat):
+            answers_at = add_working_hours(self.now(), self.settings.call_first_minutes / 60, self.settings)
+            self._job(s, "reply_draft", run_at=answers_at, contact_id=c.id, answers=m.id, kind="answer")
+            self._call_task(s, c, "call_first", self.now(), card=False)
+            self._job(
+                s, "call_first_card", contact_id=c.id, message_id=m.id, answers_at=answers_at.isoformat()
+            )
+            return
         else:
             self._job(s, "reply_draft", contact_id=c.id, answers=m.id, kind="answer")
         if cat in INTERESTED:
             self._call_task(s, c, "interested_reply", self.now() + timedelta(hours=1))
         if cat == "referral" and r.referred_email:
             self._referral(s, c, r)
+
+    def _call_first(self, c: Contact, r: ReplyRead, cat: str) -> bool:
+        """A "not now", or interest with nothing asked: a call books more of these than an email does. A
+        clear question, a meeting or a concern is answered at once, and a person calls as well."""
+        vague = cat == "soft_no" or (cat == "question" and not r.open_questions)
+        can_call = c.role == "main" and bool(c.phone) and not c.do_not_call
+        return self.settings.call_first_minutes > 0 and vague and can_call
+
+    def _h_call_first_card(self, p: dict) -> None:
+        with self.sf() as s:
+            c, m = s.get(Contact, p["contact_id"]), s.get(Message, p["message_id"])
+            if self._open_call(s, c.id) is None:
+                return
+            co = s.get(Company, c.company_id)
+        owner = next(
+            (b.slack_id for b in self.company.bdrs if co.bdr in (b.name, b.value) and b.slack_id),
+            self.settings.reply_owner_slack_id,
+        )
+        at = datetime.fromisoformat(p["answers_at"])
+        self.chat.post_call_first(c, co.name, m.category, m.body or "", owner, at)
+
+    def take_call(self, contact_id: int, by: str, talked: bool = False) -> str:
+        """ "I've got it" on a call-now card: ALF holds its answer and that person owns the conversation.
+        `talked`: they already spoke, so the call task is done as well."""
+        with self.sf.begin() as s:
+            c = self._lock(s, contact_id)
+            if talked:
+                self._close_calls(s, c, "connected")
+            if c.state is not State.CONVERSING:
+                return f"already_{c.state.value}"
+            if c.open_decision == "owner_handling":
+                return "already_taken"
+            last_in = select(func.max(Message.id)).where(
+                Message.contact_id == c.id, Message.direction == "in"
+            )
+            answered = s.scalar(
+                select(
+                    exists().where(
+                        Message.contact_id == c.id,
+                        Message.answers_message_id == last_in.scalar_subquery(),
+                        Message.status.in_(("approved", "sending", "queued", "sent", "needs_human")),
+                    )
+                )
+            )
+            if answered and not talked:
+                return "already_answered"
+            self._cancel_unsent(s, c)
+            self._cancel_timers(s, c.id, kinds=("decision_reminder",))
+            self._owner_handles(s, c)
+            return "taken"
+
+    def _answer_now(self, s: Session, contact_id: int) -> None:
+        """They didn't pick up, so ALF stops waiting for a call and writes back."""
+        s.execute(
+            update(Job)
+            .where(
+                Job.kind == "reply_draft",
+                Job.status == "pending",
+                Job.payload["contact_id"].as_string() == str(contact_id),
+                Job.run_at > self.now(),
+            )
+            .values(run_at=self.now())
+        )
 
     def _referral(self, s: Session, c: Contact, r: ReplyRead) -> None:
         email = r.referred_email.strip().lower()
@@ -1334,12 +1491,16 @@ class Workflow:
             ]
             src = s.get(Message, answers)
             r = ReplyRead.model_validate(src.read) if src.read else None
-        offer = offer_slots(self.now(), self.settings) if r and r.category == "meeting" else None
+            context = self._reply_context(s, c, p.get("guidance", ""))
         book_at = None
         if r and r.category == "meeting" and kind == "answer" and self.calendar is not None:
             book_at, offer = self._plan_meeting(c, r)
+        else:
+            offer = self._times_to_offer(r, kind)
         try:
-            draft = self.writer.write_reply(c, unanswered, r, self.company, kind, offer, booked=book_at)
+            draft = self.writer.write_reply(
+                c, unanswered, r, self.company, kind, offer, booked=book_at, context=context
+            )
         except DraftFailed as e:
             self._draft_failed(cid, State.CONVERSING, e, "a reply")
             with self.sf.begin() as s:  # no reply card, so the call task gets its own card
@@ -1355,7 +1516,7 @@ class Workflow:
         now = self.now()
         expires = add_business_days(now, 1, self.settings)
         if offer:  # never let them pick a time we can no longer honour
-            expires = max(min(expires, offer[0] - timedelta(hours=24)), now + timedelta(hours=1))
+            expires = max(min(expires, offer[0] - timedelta(hours=20)), now + timedelta(hours=1))
         if book_at:
             expires = max(min(expires, book_at - timedelta(hours=2)), now + timedelta(minutes=30))
         with self.sf.begin() as s:
@@ -1381,6 +1542,70 @@ class Workflow:
             self._post_draft(s, c, m, nudge_at=now + REPLY_NUDGE, kind="nudge_reply")
             backup_at = add_working_hours(now, REPLY_BACKUP_WORKING_HOURS, self.settings)
             self._job(s, "backup_reply", run_at=backup_at, contact_id=cid, message_id=m.id, backup=True)
+
+    def _times_to_offer(self, r: ReplyRead | None, kind: str) -> tuple | None:
+        """Two free times for every reply where a rep would propose them: we always take the lead."""
+        wanted = kind in ("nudge", "check_back") or (r is not None and r.category in INTERESTED)
+        if not wanted or (r is not None and r.category == "soft_no" and kind != "check_back"):
+            return None
+        if self.calendar is None:
+            return offer_slots(self.now(), self.settings)
+        now, minutes = self.now(), self.company.meeting_minutes
+        try:
+            busy = self.calendar.busy(*search_window(now, self.settings, None))
+        except (CalendarRefused, ServiceDown):  # the usual times, unchecked; booking checks them again
+            busy = None
+        return free_offer(now, busy, self.settings, minutes) or free_offer(now, None, self.settings, minutes)
+
+    def _reply_context(self, s: Session, c: Contact, guidance: str) -> ReplyContext:
+        """What a good rep has in mind before answering: the whole conversation, who they are, why we
+        wrote, and what teammates have taught ALF."""
+        co = s.get(Company, c.company_id)
+        trigger = self._latest_trigger(s, c.company_id)
+        history = []
+        for m in self._thread(s, c.id):
+            if m.direction == "in":
+                history.append(f"Them: {strip_ours(new_text(m.body or ''), self.company)}")
+            elif m.status in ("sent", "queued"):
+                history.append(f"Us: {body_without_footer(m.body or '', self.company)}")
+        return ReplyContext(
+            company=co.name,
+            title=c.title or "",
+            why_we_wrote=trigger.summary if trigger else "",
+            history=history[-12:],
+            known=dossier(s, c.company_id, c.id, self.now().astimezone(PT).date()).sayable()[:8],
+            lessons=[n.text for n in team_lessons(s)],
+            edits=self._recent_edits(s, c.id),
+            guidance=guidance,
+        )
+
+    def _recent_edits(self, s: Session, contact_id: int, limit: int = 4) -> list[tuple[str, str]]:
+        """The last replies a person rewrote before sending: the best lesson in how they want it said."""
+        rows = s.execute(
+            select(Approval.original_body, Message.body)
+            .join(Message, Message.id == Approval.message_id)
+            .where(Approval.original_body.is_not(None), Message.answers_message_id.is_not(None))
+            .where(Message.contact_id != contact_id)
+            .order_by(Approval.id.desc())
+            .limit(limit)
+        ).all()
+        return [tuple(body_without_footer(x or "", self.company) for x in row) for row in rows]
+
+    def redraft(self, message_id: int, by: str, how: str) -> str:
+        """A person wants a reply draft written again, their way ("shorter, and offer the tasting")."""
+        with self.sf.begin() as s:
+            c, m = self._locked_message(s, message_id)
+            if m.status != "draft":
+                return f"already_{m.status}"
+            if m.answers_message_id is None:
+                return "not_a_reply"
+            m.status = "cancelled"
+            s.add(Approval(message_id=m.id, decision="redraft", decided_by=by, created_at=self.now()))
+            kind = "nudge" if (m.idempotency_key or "").startswith("nudge:") else "answer"
+            self._job(
+                s, "reply_draft", contact_id=c.id, answers=m.answers_message_id, kind=kind, guidance=how[:500]
+            )
+            return "redrafting"
 
     def _h_resume(self, p: dict) -> None:
         with self.sf.begin() as s:
@@ -1442,7 +1667,9 @@ class Workflow:
 
     # ------------------------------------------------------------------ calls and bookings
 
-    def _call_task(self, s: Session, c: Contact, reason: str, due_at: datetime) -> CallTask | None:
+    def _call_task(
+        self, s: Session, c: Contact, reason: str, due_at: datetime, card: bool = True
+    ) -> CallTask | None:
         if c.role != "main" or not c.phone or c.do_not_call:
             return None
         open_task = s.scalars(
@@ -1463,7 +1690,8 @@ class Workflow:
         s.add(task)
         s.flush()
         self._job(s, "crm_call_task", dedupe=f"crm_call_task:{task.id}", contact_id=c.id, task_id=task.id)
-        self._job(s, "call_card", contact_id=c.id, task_id=task.id)
+        if card:
+            self._job(s, "call_card", contact_id=c.id, task_id=task.id)
         return task
 
     def on_call_outcome(self, contact_id: int, outcome: str, starts_at: datetime | None = None) -> None:
@@ -1489,6 +1717,7 @@ class Workflow:
                 )
             if outcome == "no_answer":
                 self._fire(s, c, Event.CALL_NO_ANSWER)
+                self._answer_now(s, c.id)
             elif outcome == "connected":
                 if self._fire(s, c, Event.CALL_CONNECTED) is State.HUMAN_HOLD:
                     self._cancel_unsent(s, c)
@@ -1518,21 +1747,25 @@ class Workflow:
             c.open_decision = None
             how = f"by <@{by}>" if by and by != "auto" else "by ALF"
             details = f"For {format_slot(starts_at)}, {how}."
-            self._log(s, c, "📅", "Booked", f"booked:{c.id}:{c.sequence_no}", details=details)
+            n = self._round(s, c)  # over 1 when an earlier meeting was lost: a new event, the same deal
+            once = self._round_key("booked", c.id, c.sequence_no, n)
+            self._log(s, c, "📅", "Booked", once, details=details)
             if self.calendar is not None and not on_calendar:  # the invite first, then the deal
                 self._job(
                     s,
                     "calendar_book",
-                    dedupe=f"calendar_book:{c.id}:{c.sequence_no}",
+                    dedupe=self._round_key("calendar_book", c.id, c.sequence_no, n),
                     contact_id=c.id,
                     starts_at=starts_at.isoformat(),
                     by=by,
                 )
                 return
+            if self.calendar is None:
+                self._record_booking(s, c, starts_at, None)
             self._job(
                 s,
                 "crm_deal",
-                dedupe=f"crm_deal:{c.id}:{c.sequence_no}",
+                dedupe=self._round_key("crm_deal", c.id, c.sequence_no, n),
                 contact_id=c.id,
                 starts_at=starts_at.isoformat(),
                 by=by,
@@ -1565,7 +1798,8 @@ class Workflow:
 
         def find(s: Session):
             c = s.get(Contact, contact_id)
-            keys = [f"{k}:{c.id}:{c.sequence_no}" for k in ("crm_deal", "calendar_book")]
+            n = self._round(s, c)
+            keys = [self._round_key(k, c.id, c.sequence_no, n) for k in ("crm_deal", "calendar_book")]
             job = s.scalars(select(Job).where(Job.dedupe_key.in_(keys)).order_by(Job.id)).first()
             if job is None:
                 return None
@@ -1579,7 +1813,7 @@ class Workflow:
     def _h_booking_reminder(self, p: dict) -> None:
         with self.sf.begin() as s:
             c = self._lock(s, p["contact_id"])
-            done = s.scalar(select(exists().where(ExternalRef.key == f"crm_deal:{c.id}:{c.sequence_no}")))
+            done = self.booking_of(c.id, s) is not None
             if c.state is not State.BOOKED or done or c.open_decision != "booking_time":
                 return
             self._job(s, "booking_card", contact_id=c.id, starts_at=None, words="", note="Confirm the time")
@@ -1614,8 +1848,11 @@ class Workflow:
 
     # ------------------------------------------------------------------ calendar booking
 
-    def _plan_meeting(self, c: Contact, r: ReplyRead) -> tuple[datetime | None, tuple | None]:
-        """The time to book (clear, free, in working hours) or else two free times to offer."""
+    def _plan_meeting(
+        self, c: Contact, r: ReplyRead, ours: tuple[datetime, datetime] | None = None
+    ) -> tuple[datetime | None, tuple | None]:
+        """The time to book (clear, free, in working hours) or else two free times to offer. `ours` is the
+        meeting being moved, which doesn't block its own new time."""
         now, minutes = self.now(), self.company.meeting_minutes
         proposed = r.chosen_time or r.suggested_time
         start, end = search_window(now, self.settings, proposed)
@@ -1630,7 +1867,8 @@ class Workflow:
                     dedupe=f"calendar_unreadable:{now.astimezone(PT).date()}",
                 )
             return None, free_offer(now, None, self.settings, minutes)
-        if bookable(proposed, now, self.settings, minutes) and is_free(busy, proposed, minutes):
+        others = without(busy, ours)
+        if bookable(proposed, now, self.settings, minutes) and is_free(others, proposed, minutes):
             return proposed, None
         return None, free_offer(now, busy, self.settings, minutes) or free_offer(
             now, None, self.settings, minutes
@@ -1680,7 +1918,8 @@ class Workflow:
             if temporary:
                 raise Reschedule(now + timedelta(minutes=15), ",".join(temporary))
             co = s.get(Company, c.company_id)
-            key = f"booking:{c.id}:{c.sequence_no}"
+            n = self._round(s, c)
+            key = self._round_key("booking", c.id, c.sequence_no, n)
             title, about = self._event_text(c, co)
             email, starts_at, seq = c.email, m.book_at, c.sequence_no
         try:
@@ -1706,13 +1945,14 @@ class Workflow:
             return
         with self.sf.begin() as s:
             c, m = self._locked_message(s, p["message_id"])
-            self._remember_event(s, c.id, seq, booking.event_id)
+            self._remember_event(s, c.id, seq, booking.event_id, n)
             self._booked(s, c, Event.MEETING_BOOKED, starts_at, by=p.get("by", ""), on_calendar=True)
+            self._record_booking(s, c, starts_at, booking.event_id)
             m.status = "approved"  # the booking ends the sequence; this reply still goes, and only it
             self._job(s, "send", dedupe=f"send:book:{m.id}", contact_id=c.id, message_id=m.id, booked=True)
 
-    def _remember_event(self, s: Session, cid: int, seq: int, external: str) -> None:
-        key = f"calendar:{cid}:{seq}"
+    def _remember_event(self, s: Session, cid: int, seq: int, external: str, n: int = 1) -> None:
+        key = self._round_key("calendar", cid, seq, n)
         if not s.scalar(select(exists().where(ExternalRef.key == key))):
             s.add(ExternalRef(key=key, external_id=external, created_at=self.now()))
 
@@ -1727,9 +1967,9 @@ class Workflow:
                 raise Reschedule(now + timedelta(minutes=15), "sending_paused")
             co = s.get(Company, c.company_id)
             title, about = self._event_text(c, co)
-            seq = c.sequence_no
+            seq, n = c.sequence_no, self._round(s, c)
         starts_at = datetime.fromisoformat(p["starts_at"])
-        key = f"booking:{c.id}:{seq}"
+        key = self._round_key("booking", c.id, seq, n)
         try:
             booking = self.calendar.book(
                 event_id(key),
@@ -1745,17 +1985,18 @@ class Workflow:
                 self._calendar_failed(s, self._lock(s, c.id), str(e), replied=True)
             return
         with self.sf.begin() as s:
-            self._remember_event(s, c.id, seq, booking.event_id)
+            self._remember_event(s, c.id, seq, booking.event_id, n)
+            self._record_booking(s, self._lock(s, c.id), starts_at, booking.event_id)
             self._job(
                 s,
                 "crm_deal",
-                dedupe=f"crm_deal:{c.id}:{seq}",
+                dedupe=self._round_key("crm_deal", c.id, seq, n),
                 contact_id=c.id,
                 starts_at=starts_at.isoformat(),
                 by=p.get("by", ""),
             )
 
-    def call_queue(self, capacity: int, today: date) -> list[CallTask]:
+    def call_queue(self, capacity: int, today: date, cards: bool = True) -> list[CallTask]:
         """Fills every caller slot, best first. Interested replies always get in, beyond capacity."""
         now = self.now()
         with self.sf.begin() as s:
@@ -1781,11 +2022,11 @@ class Workflow:
                 if reason:
                     last = self._last_sent(s, c.id) or now
                     candidates.append((CALL_ORDER[reason], -last.timestamp(), c, reason))
-            urgent = [t for t in open_tasks if t.reason == "interested_reply"]
-            others = sorted((t for t in open_tasks if t.reason != "interested_reply"), key=lambda t: t.due_at)
+            urgent = [t for t in open_tasks if t.reason in URGENT_CALLS]
+            others = sorted((t for t in open_tasks if t.reason not in URGENT_CALLS), key=lambda t: t.due_at)
             room = max(capacity - len(others), 0)
             for _, _, c, reason in sorted(candidates, key=lambda x: (x[0], x[1]))[:room]:
-                others.append(self._call_task(s, c, reason, start_of_day))
+                others.append(self._call_task(s, c, reason, start_of_day, card=cards))
             others.sort(key=lambda t: CALL_ORDER.get(t.reason, 9))
             chosen = urgent + others[:capacity]
             s.flush()
@@ -1879,7 +2120,7 @@ class Workflow:
                     self._job(s, "draft", contact_id=c.id, step=c.step + 1, reapprove=True)
                 elif c.state is State.READY:
                     self._job(s, "draft", contact_id=c.id, step=c.step + 1)
-                else:
+                elif not self._redraft_note(s, c):
                     last_in = s.scalar(
                         select(func.max(Message.id)).where(
                             Message.contact_id == c.id, Message.direction == "in"
@@ -1960,6 +2201,8 @@ class Workflow:
             m.status = "cancelled"  # a new draft, and a new approval, replace it
         if m.answers_message_id is None:
             self._continue(s, c)
+        elif not was_sent and self._redraft_note(s, c, m):
+            pass
         elif not was_sent:
             self._job(s, "reply_draft", contact_id=c.id, answers=m.answers_message_id, kind="answer")
         elif c.state is State.CONVERSING:
@@ -2016,6 +2259,7 @@ class Workflow:
             c = self._lock(s, cid)
             self._fire(s, c, Event.REPLY_UNSUBSCRIBE, reason)
             self._end_sequence(s, c)
+            self._unsubscribed(s, c)
 
     def pause_all(self, by: str) -> None:
         with self.sf.begin() as s:
@@ -2080,6 +2324,13 @@ class Workflow:
         company_hs = self.crm.link_company(hubspot_id, co)  # the contact shows its company (016)
         with self.sf.begin() as s:
             s.get(Company, co.id, with_for_update=True).hubspot_id = company_hs
+            deals = s.scalars(select(ExternalRef).where(ExternalRef.key.like(f"crm_deal:{c.id}:%"))).all()
+            done = set(s.scalars(select(ExternalRef.key).where(ExternalRef.key.like("deal_company:%"))))
+            unlinked = [(d.key, d.external_id) for d in deals if f"deal_company:{d.key}" not in done]
+        for key, deal in unlinked:  # made while the company link was failing (relay 033)
+            self.crm.link_deal_company(deal, company_hs)
+            with self.sf.begin() as s:
+                s.add(ExternalRef(key=f"deal_company:{key}", external_id=company_hs, created_at=self.now()))
 
     def _h_crm_log_email(self, p: dict) -> None:
         with self.sf() as s:
@@ -2137,8 +2388,13 @@ class Workflow:
         with self.sf() as s:
             c = s.get(Contact, p["contact_id"])
             key = f"crm_deal:{c.id}:{c.sequence_no}"
-            if s.scalar(select(exists().where(ExternalRef.key == key))):
-                return
+            made = s.scalar(select(exists().where(ExternalRef.key == key)))
+            again = made and self._round(s, c) > 1
+        if again:  # booked again after a lost meeting: the same deal, with its meeting at the new time
+            self._h_crm_meeting({"contact_id": c.id, "sequence_no": c.sequence_no})
+        if made:
+            return
+        with self.sf() as s:
             co = s.get(Company, c.company_id)
             starts_at = datetime.fromisoformat(p["starts_at"])
             trigger = self._latest_trigger(s, co.id)
@@ -2158,6 +2414,10 @@ class Workflow:
         deal = self.crm.create_deal_and_meeting(c, co, starts_at, notes, key=key, credit=credit)
         with self.sf.begin() as s:
             s.add(ExternalRef(key=key, external_id=deal, created_at=self.now()))
+            if co.hubspot_id:  # made with its company: never linked again
+                s.add(
+                    ExternalRef(key=f"deal_company:{key}", external_id=co.hubspot_id, created_at=self.now())
+                )
             if credit is not None:
                 s.get(Company, co.id, with_for_update=True).bdr = credit.bdr  # their account from now on
             # Live: the customer's HubSpot posts to its team channel when the deal is made. Never twice.
@@ -2170,6 +2430,15 @@ class Workflow:
                     deal_id=deal,
                     bdr=credit.bdr if credit else "",
                 )
+        if not co.hubspot_id:  # the company link may have landed while the deal was being made
+            with self.sf() as s:
+                company_now = s.get(Company, co.id).hubspot_id
+            if company_now:
+                self.crm.link_deal_company(deal, company_now)
+                with self.sf.begin() as s:
+                    s.add(
+                        ExternalRef(key=f"deal_company:{key}", external_id=company_now, created_at=self.now())
+                    )
 
     def _h_team_post(self, p: dict) -> None:
         """One post per deal in the team channel, short layout: headline, BDR, AE, company, one button."""
@@ -2243,6 +2512,8 @@ class Workflow:
         local = now.astimezone(PT)
         night = local.date() + timedelta(days=0 if local.time() < NIGHTLY_AT else 1)
         self._schedule_night(night)
+        if self.calendar is not None:
+            self.start_watch(now)
         if getattr(self.mailer, "polls", False):
             with self.sf() as s:
                 running = s.scalar(

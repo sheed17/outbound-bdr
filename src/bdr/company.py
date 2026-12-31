@@ -45,12 +45,19 @@ class Bdr(BaseModel):
     slack_id: str = ""
 
 
+class ReplyExample(BaseModel):
+    when: str
+    them: str
+    us: str
+
+
 class CompanyProfile(BaseModel):
     name: str
     slug: str
     pitch: str
     phase_3_pitch: str
     product_facts: list[str]
+    reply_examples: list[ReplyExample] = []  # how our best reps answer: the writer copies the manner
     sender_name: str
     sender_domains: list[str]
     signoff: SignOff
@@ -59,6 +66,7 @@ class CompanyProfile(BaseModel):
     )
     quiet_days: list[str] = []
     do_not_pitch: list[str] = []
+    max_bay_area_employees: int = 250  # cold outreach only (rule 11); never applied to people who come to us
     outsourced_employers: list[str] = []
     approved_customer_names: list[str] = []
     # The calendar meetings are booked on. It must be a sending inbox: its Gmail sign-in also allows the
@@ -67,6 +75,12 @@ class CompanyProfile(BaseModel):
     account_executive_name: str = ""  # shown on the team post; the address is used when empty
     meeting_minutes: int = 30
     meeting_title: str = "{company} | {us}"  # the calendar event title
+    # The email the business day before a meeting: {first_name}, {when} (with PT), {ae}, {platform}.
+    meeting_reminder: str = (
+        "Hey {first_name},\n\nLooking forward to talking on {when}. You'll be meeting with {ae}, who can "
+        "walk you through everything and answer your questions. It's on {platform}, and the link is in your "
+        "invite.\n\nIf something came up, just reply here and we'll find a better time."
+    )
     # BDRs who take credit for ALF's deals, in turn when nobody owns the account (locked 2026-12-30).
     # `value` is what the deal's `bdr` field holds; `owner_id` is their HubSpot owner id.
     bdrs: list[Bdr] = []
@@ -104,4 +118,7 @@ class CompanyProfile(BaseModel):
 
 def load_company(slug: str) -> CompanyProfile:
     data = yaml.safe_load((COMPANIES_DIR / f"{slug}.yaml").read_text())
+    examples = COMPANIES_DIR / slug / "replies.yaml"
+    if examples.exists():
+        data["reply_examples"] = yaml.safe_load(examples.read_text())["examples"]
     return CompanyProfile.model_validate(data)

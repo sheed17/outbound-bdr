@@ -35,3 +35,20 @@ John Ellis's Phases 1 to 4 are the default sequence. Everything here is how the 
 ## Not copied
 
 - Following up on repeat email opens. Opens are unreliable, and earlier CRM data showed those tasks were rarely worked.
+
+## Replies: how they really answer (read from about 400 sent replies in HubSpot and Gmail, Dec 30, 2026)
+
+People and companies are left out. Used by `companies/<slug>/replies.yaml` and the reply prompt.
+
+| | Henry | John | In ALF |
+| --- | --- | --- | --- |
+| Length | 2 to 4 short lines | 1 or 2 lines | Match theirs, under 70 words |
+| Opens with | A reaction to one specific thing they said | The answer or the ask itself | Answer first, then one real reaction |
+| Next step | Sends the calendar invite without being asked: "I went ahead and sent an invite for the 19th, accept if it works" | One exact proposal: "9:00 am Tuesday work?" | Two exact free times and "I'll send the invite"; books at once when they name a free time |
+| Soft no | "No worries. The door is always open." No pitch | Rarely answers | One warm line and the free pop-up |
+| Qualifies with | Where the office stands, growth, moves | "How many people are in the office, and what's the in-office policy?" | One question: how many on a busy day |
+| Brings in | The account executive or John, the day before: "feel free to invite anyone else" | The person who can do it sooner | Plan 4 |
+| Follow-up after silence | "Would now be a good time to connect?" | "Would Monday work for a quick call?" | Fresh exact times |
+
+Not copied: emojis and smileys, customer names, links, and John's price quotes (pricing stays with account executives).
+**Later:** an invite sent first as a hold, with the deal made only once they accept.

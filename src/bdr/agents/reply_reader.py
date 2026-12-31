@@ -42,6 +42,7 @@ class ReplyRead(BaseModel):
     resume_on: date | None = None
     chosen_time: datetime | None = None  # exact times only
     suggested_time: datetime | None = None  # a weekday and time: prefills a picker, or books
+    meeting_change: Literal["move", "cancel"] | None = None  # about a meeting already booked
     referred_name: str | None = None
     referred_email: str | None = None
     whole_company: bool = False  # "don't contact anyone here"
@@ -75,7 +76,8 @@ READER_SYSTEM = """You read one email reply to outreach from {company}, a compan
 Classify it so the right person can act. You never answer it.
 
 Categories:
-- meeting: wants to talk or meet, proposes or accepts a time.
+- meeting: wants to talk or meet, proposes or accepts a time, or asks to move or cancel a meeting we \
+already have.
 - question: asks something about the product, service, setup or company, without a clear yes or no.
 - objection: a concern or obstacle that is not a refusal (timing, budget, existing contract, remote team).
 - referral: points us to someone else who handles this, naming them or their email.
@@ -111,6 +113,8 @@ Only when they give a date or month; for a month alone, use its first day.
 10am"), your best reading of it: the next such day after today, at that time, in their timezone if known, \
 otherwise America/Los_Angeles, as an ISO datetime with offset. A meeting may be booked on it, so leave \
 it empty unless they gave both a day and a clock time: never for "Tuesday afternoon" or "next week".
+- meeting_change: only about a meeting already agreed in the thread. "move" if they want another time or \
+can't make it, "cancel" if they want it called off with no new time. Otherwise leave it empty.
 - referred_name, referred_email: the person they point us to, or an out-of-office backup.
 - whole_company: true only if they ask that nobody at their company be contacted.
 

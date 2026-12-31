@@ -139,12 +139,101 @@ def test_a_permission_error_is_refused_not_retried(google):
     assert route.call_count == 1
 
 
-def test_move_patches_the_same_event(google):
-    route = google.patch(f"{API}/calendars/{AE}/events/{EV}").mock(
-        return_value=httpx.Response(200, json=event(AT + timedelta(days=1)))
-    )
-    assert cal().move(EV, AT + timedelta(days=1), 30).starts_at == AT + timedelta(days=1)
+GUEST = {"email": "rsamady2+alf@gmail.com", "responseStatus": "accepted"}
+URL = f"{API}/calendars/{AE}/events/{EV}"
+LATER = AT + timedelta(days=1)
+
+
+def full(**kw):
+    end = {"dateTime": "2027-01-05T18:30:00Z"}
+    return httpx.Response(200, json={**event(), "end": end, "attendees": [GUEST], **kw})
+
+
+def test_move_patches_the_same_event_and_emails_the_guests(google):
+    google.get(URL).mock(return_value=full())
+    free(google)
+    route = google.patch(URL).mock(return_value=httpx.Response(200, json=event(LATER)))
+    assert cal().move(EV, LATER).starts_at == LATER
+    req = route.calls[0].request
+    assert req.url.params["sendUpdates"] == "all"
+    assert httpx.Response(200, content=req.content).json() == {
+        "start": {"dateTime": "2027-01-06T18:00:00Z"},
+        "end": {"dateTime": "2027-01-06T18:30:00Z"},
+    }
+
+
+def test_moving_to_where_it_already_is_changes_and_emails_nothing(google):
+    google.get(URL).mock(return_value=full())
+    route = google.patch(URL)
+    assert cal().move(EV, AT).starts_at == AT
+    assert not route.called
+
+
+def test_our_own_meeting_does_not_block_moving_it_by_fifteen_minutes(google):
+    google.get(URL).mock(return_value=full())
+    free(google, [("2027-01-05T18:00:00Z", "2027-01-05T18:30:00Z")])
+    soon = AT + timedelta(minutes=15)
+    google.patch(URL).mock(return_value=httpx.Response(200, json=event(soon)))
+    assert cal().move(EV, soon).starts_at == soon
+
+
+def test_a_move_onto_something_else_is_refused_without_a_change(google):
+    google.get(URL).mock(return_value=full())
+    free(google, [("2027-01-06T18:00:00Z", "2027-01-06T19:00:00Z")])
+    route = google.patch(URL)
+    with pytest.raises(SlotTaken):
+        cal().move(EV, LATER)
+    assert not route.called
+
+
+def test_an_unclear_move_or_cancel_is_tried_once_and_the_next_try_reads_first(google):
+    google.get(URL).mock(side_effect=[full(), httpx.Response(200, json=event(LATER))])
+    free(google)
+    route = google.patch(URL).mock(return_value=httpx.Response(503))
+    with pytest.raises(ServiceDown):
+        cal().move(EV, LATER)
+    assert cal().move(EV, LATER).starts_at == LATER  # it had worked: read, never sent again
+    assert route.call_count == 1
+    google.get(URL).mock(side_effect=[full(), full(status="cancelled")])
+    route = google.delete(URL).mock(return_value=httpx.Response(500))
+    with pytest.raises(ServiceDown):
+        cal().cancel(EV)
+    cal().cancel(EV)
+    assert route.call_count == 1
+
+
+def test_move_and_cancel_refuse_a_guest_off_allowed_recipients(google):
+    google.get(URL).mock(return_value=full(attendees=[GUEST, {"email": "boss@real.com"}]))
+    patch, delete = google.patch(URL), google.delete(URL)
+    with pytest.raises(CalendarRefused, match="ALLOWED_RECIPIENTS"):
+        cal().move(EV, LATER)
+    with pytest.raises(CalendarRefused, match="ALLOWED_RECIPIENTS"):
+        cal().cancel(EV)
+    assert not patch.called and not delete.called
+
+
+@pytest.mark.parametrize("code", [204, 410])  # 410: someone deleted it a moment earlier
+def test_cancel_deletes_the_event_and_emails_the_guests(google, code):
+    google.get(URL).mock(return_value=full())
+    route = google.delete(URL).mock(return_value=httpx.Response(code))
+    cal().cancel(EV)
     assert route.calls[0].request.url.params["sendUpdates"] == "all"
+
+
+def test_status_reads_the_time_and_each_answer(google):
+    host = {"email": AE, "self": True, "organizer": True, "responseStatus": "declined"}
+    google.get(URL).mock(return_value=full(attendees=[GUEST, host]))
+    st = cal().status(EV)
+    assert (st.exists, st.starts_at) == (True, AT)
+    assert st.responses == {"rsamady2+alf@gmail.com": "accepted", AE: "declined"}
+
+
+def test_a_deleted_event_does_not_exist_but_an_unknown_one_is_an_error(google):
+    google.get(URL).mock(return_value=full(status="cancelled"))
+    assert cal().status(EV).exists is False
+    google.get(URL).mock(return_value=httpx.Response(404))
+    with pytest.raises(CalendarRefused, match="no record"):  # a wrong calendar must not read as "deleted"
+        cal().status(EV)
 
 
 def test_the_fake_behaves_the_same_way():

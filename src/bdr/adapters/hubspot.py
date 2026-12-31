@@ -37,6 +37,8 @@ TO_CONTACT = {"tasks": 204, "emails": 198, "deals": 3, "meetings": 200}  # HUBSP
 CONTACT_TO_PRIMARY_COMPANY, DEAL_TO_PRIMARY_COMPANY = 1, 5  # HubSpot's associations v4 guide
 REASON_WORDS = {
     "interested_reply": "Interested reply",
+    "call_first": "Said not now, call today",
+    "no_show": "No-show, call now",
     "promised_date": "Date they gave us",
     "top_company": "Top company",
     "follow_up": "Follow up",
@@ -228,6 +230,12 @@ class HubSpotCrm:
         )
         return company_id
 
+    def link_deal_company(self, deal_id: str, company_id: str) -> None:
+        """A deal made while the company link was failing gets its primary company afterwards. A PUT,
+        so running it twice changes nothing."""
+        label = [{"associationCategory": "HUBSPOT_DEFINED", "associationTypeId": DEAL_TO_PRIMARY_COMPANY}]
+        self._call("PUT", f"/crm/objects/{V}/deals/{deal_id}/associations/companies/{company_id}", json=label)
+
     def complete_call_task(self, task_id: str) -> None:
         self._call(
             "PATCH", f"/crm/objects/{V}/tasks/{task_id}", json={"properties": {"hs_task_status": "COMPLETED"}}
@@ -314,14 +322,60 @@ class HubSpotCrm:
             self._create("meetings", props, hs_contact)
         return deal_id
 
+    def update_meeting(self, key: str, starts_at: datetime, outcome: str) -> None:
+        """The meeting made with the deal `key`, at its real time and with its outcome."""
+        meeting_id = self._find("meetings", f"{key}:meeting")
+        if meeting_id is None:
+            raise RuntimeError(f"HubSpot has no meeting for {key} yet; retry")
+        props = {
+            "hs_timestamp": _ts(starts_at),
+            "hs_meeting_start_time": _ts(starts_at),
+            "hs_meeting_end_time": _ts(starts_at + MEETING_LENGTH),
+            "hs_meeting_outcome": outcome,
+        }
+        self._call("PATCH", f"/crm/objects/{V}/meetings/{meeting_id}", json={"properties": props})
+
 
 # ------------------------------------------------------------------ hubspot-setup
 
 
+# What the adapter does with each object: emails are only ever logged, never searched.
+PERMISSIONS = {
+    "contacts": ("read", "write"),
+    "companies": ("read", "write"),
+    "deals": ("read", "write"),
+    "tasks": ("read", "write"),
+    "meetings": ("read", "write"),
+    "emails": ("write",),
+}
+
+
+def _denied(crm: HubSpotCrm, method: str, path: str, body: dict) -> bool:
+    """True only on a definite 403. Anything else (an outage, a surprise) is not reported as missing."""
+    try:
+        return crm.http.request(method, path, json=body).status_code == 403
+    except Exception:
+        return False
+
+
+def permission_problems(crm: HubSpotCrm) -> list[str]:
+    """Which HubSpot permissions the token lacks, in plain words. Reading is a search for one record.
+    Writing is an update to record 0, which never exists: allowed gives 404, missing gives 403. Nothing
+    is ever changed."""
+    problems = []
+    for obj, needs in PERMISSIONS.items():
+        if "read" in needs and _denied(crm, "POST", f"/crm/objects/{V}/{obj}/search", {"limit": 1}):
+            problems.append(f"can't read {obj} (add crm.objects.{obj}.read)")
+        if "write" in needs and _denied(crm, "PATCH", f"/crm/objects/{V}/{obj}/0", {"properties": {}}):
+            problems.append(f"can't write {obj} (add crm.objects.{obj}.write)")
+    return problems
+
+
 def setup(crm: HubSpotCrm) -> str:
     """Creates the fields and pipeline this project writes, keeping any that exist. Returns the YAML to
-    paste under `hubspot:` in companies/<slug>.yaml, plus the owners to choose from."""
-    lines = []
+    paste under `hubspot:` in companies/<slug>.yaml, plus the owners to choose from. Missing permissions
+    come first, in plain words."""
+    lines = [f"# MISSING PERMISSION: {p}" for p in permission_problems(crm)]
     for obj, name, label, kind, field, options in FIELDS:
         if crm._call("GET", f"/crm/properties/{V}/{obj}/{name}", missing_ok=True) is not None:
             lines.append(f"# kept {obj}.{name}")

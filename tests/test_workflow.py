@@ -37,6 +37,7 @@ class Harness:
         self.mailer, self.crm, self.chat = FakeMailer(), FakeCrm(), FakeChat()
         self.writer, self.reader = FakeWriter(), FakeReader()
         settings.setdefault("allowed_recipients", ",".join(TEST_INBOXES))
+        settings.setdefault("call_first_minutes", 0)  # on only in test_call_first.py
         self.settings = Settings(_env_file=None, **settings)
         self.calendar = FakeCalendar(allowed=self.settings.allowed_recipient_set) if calendar else None
         self.wf = Workflow(
@@ -222,7 +223,7 @@ def test_happy_path_books_a_meeting(wf):
     wf.run()
     assert wf.get(cid).state is State.BOOKED
     assert len(wf.crm.deals) == 1
-    assert wf.pending_jobs(contact_id=cid) == []
+    assert {j.kind for j in wf.pending_jobs(contact_id=cid)} == {"meeting_reminder", "meeting_ask"}
 
 
 def test_four_unanswered_emails_then_ended(wf):
@@ -1208,13 +1209,13 @@ def test_colleagues_are_locked_in_a_fixed_order(wf):
 
 
 # (8)
-def test_reply_draft_expires_a_day_before_the_first_offered_time(wf):
+def test_reply_draft_expires_well_before_the_first_offered_time(wf):
     cid = wf.started()
     wf.approve(cid)
     wf.clock.now = datetime(2027, 2, 9, 16, tzinfo=PT).astimezone(UTC)
     wf.reply(cid, "Sure, when works?", read("meeting"))
     first, _ = offer_slots(wf.clock.now, wf.settings)
-    assert wf.draft(cid).expires_at == first - timedelta(hours=24)
+    assert wf.draft(cid).expires_at == first - timedelta(hours=20)
 
 
 # ======================================== Task 6: templates and failed drafts

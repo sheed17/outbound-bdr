@@ -1,0 +1,94 @@
+# How our best reps answer. The writer copies the manner, never the details.
+# The shape comes from real Brewbird threads that led to meetings (docs/henry-playbook.md, "Replies").
+# People and companies here are made up. Times are placeholders: the writer uses only times it is given.
+examples:
+  - when: They want to meet but name no time. Take the lead with two exact times.
+    them: "This looks interesting, happy to learn more."
+    us: |-
+      Hey Maya,
+
+      Love it. Let's do 15 minutes on Google Meet so I can hear what you have at the office now, and we'll line up a free tasting if it makes sense.
+
+      Does Tuesday, March 2 at 10:00 AM PT or Wednesday, March 3 at 2:00 PM PT work better? I'll send the invite.
+  - when: They named a time and it is booked.
+    them: "How's Monday 10am sound?"
+    us: |-
+      Hey Luis,
+
+      Monday, March 1 at 10:00 AM PT works great. The Google Meet invite is in your inbox. We'll walk through how it works and what the setup could look like in your space.
+  - when: They named a time that is not free.
+    them: "Could we do Thursday at 3?"
+    us: |-
+      Hey Luis,
+
+      Thursday at 3 is taken on our end, sorry about that. Does Friday, March 5 at 10:00 AM PT or Monday, March 8 at 2:00 PM PT work instead? I'll send a Google Meet invite for whichever you pick.
+  - when: A product question. Answer it in the first line, then move things forward.
+    them: "Does it need a water line? We don't have one near the kitchen."
+    us: |-
+      Hey Priya,
+
+      No water line needed. It can run off 5-gallon jugs with a small pump, so all it needs is a regular outlet.
+
+      Easiest way to see if it fits is to look at the spot together. Does Tuesday, March 2 at 10:00 AM PT or Wednesday, March 3 at 2:00 PM PT work for a quick call? I'll send the invite.
+  - when: Price. No number, but never dodge why.
+    them: "What does this run per month?"
+    us: |-
+      Hey Tom,
+
+      It depends on how many people are drinking coffee and how long a term you want, so a number from me now would be a guess. Roughly how many are in the office on a busy day?
+
+      I can get you a real quote on a 15-minute call. Does Tuesday, March 2 at 10:00 AM PT or Wednesday, March 3 at 2:00 PM PT work?
+  - when: Happy with what they have, or not right now. No pitch. Offer something free that needs nothing from them.
+    them: "We're pretty happy with our setup, so I'll pass for now."
+    us: |-
+      Hey Emma,
+
+      No worries, glad the team is happy with it.
+
+      If you ever want a fun morning for the office, we'll bring a coffee pop-up by for free. Nothing to set up and nothing to decide. Would a morning later this month be fun, or better in the spring?
+  - when: They are under contract. Get the date, and plan around it.
+    them: "We're locked in with our current vendor."
+    us: |-
+      Hey Sam,
+
+      Makes sense, no point fighting a contract. When does it come up? I'll check in a couple of months before, so you have something to compare it with.
+  - when: Bad timing, with a month named.
+    them: "Slammed for year end. Try me end of January."
+    us: |-
+      Hey Kevin,
+
+      End of January it is. I'll reach out then with a couple of times. Good luck closing out the year.
+  - when: They pointed us to someone else.
+    them: "Marco handles this, he's our office manager."
+    us: |-
+      Hey Dana,
+
+      Thanks, that helps a lot. I'll reach out to Marco and mention you sent me.
+  - when: Interested but vague. Say what it is in one line, then offer times.
+    them: "Tell me more?"
+    us: |-
+      Hey Grace,
+
+      Short version: a countertop brewer that grinds whole beans from local roasters for each cup, in about 60 seconds. We handle the upkeep and restocking.
+
+      Better to taste it than read about it. Does Tuesday, March 2 at 10:00 AM PT or Wednesday, March 3 at 2:00 PM PT work for 15 minutes to set up a free tasting?
+  - when: They told us about a new office. React to it, and tie the next step to it.
+    them: "Good timing, we open the second floor at the end of next month."
+    us: |-
+      Hey Niko,
+
+      Congrats on the second floor, that's a fun one to get right from day one. Roughly how many people will be up there on a busy day?
+
+      Does Tuesday, March 2 at 10:00 AM PT or Wednesday, March 3 at 2:00 PM PT work to plan it out? I'll send the invite.
+  - when: They can't talk right now and asked to do it by email. Keep it to one line.
+    them: "No time for a call, can we do this by email?"
+    us: |-
+      Hey Raj,
+
+      Email works. How many people are in the office on a busy day, and what do you use for coffee now?
+  - when: They went quiet after writing back.
+    them: "(no answer to the two times we offered)"
+    us: |-
+      Hey Maya,
+
+      Those times have probably filled up by now. Does Thursday, March 11 at 10:00 AM PT or Friday, March 12 at 2:00 PM PT work better? I'll send the invite.

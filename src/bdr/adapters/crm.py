@@ -27,7 +27,9 @@ class Crm(Protocol):
         self, contact, company, starts_at, notes: str, key: str | None = None, credit: Credit | None = None
     ) -> str: ...  # credit is set in the same call that creates the deal: #bell posts within seconds
     def complete_call_task(self, task_id: str) -> None: ...
+    def update_meeting(self, key: str, starts_at, outcome: str) -> None: ...  # `key` is the deal's
     def link_company(self, contact_hs_id: str, company) -> str: ...  # finds or makes it; primary link
+    def link_deal_company(self, deal_id: str, company_id: str) -> None: ...  # a deal made before the link
 
 
 class FakeCrm:
@@ -73,6 +75,8 @@ class FakeCrm:
                 "starts_at": starts_at,
                 "notes": notes,
                 "credit": credit,
+                "key": key,
+                "outcome": "SCHEDULED",
             }
         )
         return did
@@ -80,6 +84,24 @@ class FakeCrm:
     def complete_call_task(self, task_id: str) -> None:
         self.completed.append(task_id)
 
+    def update_meeting(self, key, starts_at, outcome) -> None:
+        deal = next((d for d in self.deals if d["key"] == key), None)
+        if deal is None:
+            raise RuntimeError(f"no meeting for {key}")
+        deal["starts_at"], deal["outcome"] = starts_at, outcome
+
     def link_company(self, contact_hs_id: str, company) -> str:
         self.companies = getattr(self, "companies", {})
         return self.companies.setdefault(company.name, f"hs-company-{next(self._ids)}")
+
+    @property
+    def deal_companies(self) -> dict[str, str]:
+        return getattr(self, "_deal_companies", {})
+
+    @property
+    def deal_links(self) -> int:
+        return getattr(self, "_deal_links", 0)
+
+    def link_deal_company(self, deal_id: str, company_id: str) -> None:
+        self._deal_companies = {**self.deal_companies, deal_id: company_id}
+        self._deal_links = self.deal_links + 1

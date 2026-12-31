@@ -27,6 +27,7 @@ from bdr.models import (
     Contact,
     ExternalRef,
     Job,
+    Meeting,
     Message,
     Suppression,
     Trigger,
@@ -118,6 +119,7 @@ def demo_reset(
             ("HubSpot link", delete(ExternalRef).where(refs)),
             ("approval", delete(Approval).where(Approval.message_id.in_(mids))),
             ("email", delete(Message).where(Message.id.in_(mids))),
+            ("meeting", delete(Meeting).where(Meeting.contact_id.in_(cids))),
             ("call task", delete(CallTask).where(CallTask.id.in_(tids))),
             ("model run", delete(AgentRun).where(AgentRun.contact_id.in_(cids))),
             ("contact", delete(Contact).where(Contact.id.in_(cids))),
@@ -157,10 +159,13 @@ def _service_checks(settings: Settings) -> dict[str, Callable[[], str]]:
         return f"signed in as {WebClient(token=token).auth_test()['user']}"
 
     def hubspot() -> str:
-        from bdr.adapters.hubspot import HubSpotCrm
+        from bdr.adapters.hubspot import HubSpotCrm, permission_problems
         from bdr.company import load_company
 
-        return f"portal {HubSpotCrm(settings, load_company(settings.company)).portal_id}"
+        crm = HubSpotCrm(settings, load_company(settings.company))
+        if problems := permission_problems(crm):
+            raise RuntimeError(f"portal {crm.portal_id}, but " + "; ".join(problems))
+        return f"portal {crm.portal_id}, every permission there"
 
     def gmail() -> str:
         from bdr.adapters.gmail import GmailMailer
@@ -259,29 +264,43 @@ def gmail_check(settings: Settings | None = None, http=None) -> str:
     return "\n".join(lines)
 
 
+def _do_not_pitch() -> list[str]:
+    from bdr.company import load_company
+
+    return list(load_company(get_settings().company).do_not_pitch)
+
+
 def radar_fetch(days: int, top: int = 15, feeds=None, today: date | None = None) -> str:
-    """Reads the city feeds and prints what the radar would keep. Stores nothing."""
-    from bdr.radar.feeds import FEEDS
+    """Reads the city feeds and prints what the radar would keep, and what is for a person. Stores nothing."""
+    from bdr.radar.feeds import FEEDS, SfBusinesses
     from bdr.radar.filter import is_candidate, merge
 
     today = today or date.today()
-    since, lines, kept = today - timedelta(days=days), [], []
+    since, lines, kept, people = today - timedelta(days=days), [], [], []
+    banned, shared = _do_not_pitch(), []
     for feed in feeds if feeds is not None else [F() for F in FEEDS]:
         try:
             signals = feed.fetch(since)
+            if isinstance(feed, SfBusinesses):
+                shared += feed.crowded_addresses()  # mail drops and coworking
         except Exception as e:  # one feed down must not hide the others
             lines.append(f"DOWN  {feed.source}: {e}")
             continue
-        good = [s for s in signals if is_candidate(s)[0]]
+        judged = [(s, *is_candidate(s, banned)) for s in signals]
+        good = [s for s, keep, _ in judged if keep]
+        people += [(s, why.removeprefix("person: ")) for s, keep, why in judged if why.startswith("person:")]
         kept += good
         note = f"  SUSPECT: {feed.suspect}" if feed.suspect else ""
         lines.append(f"{feed.source}: {len(signals)} records, {len(good)} kept{note}")
-    found = merge(kept)
+    found = [c for c in merge(kept, shared_addresses=shared) if not c.registration_only]
     lines.append(f"{len(found)} possible new offices since {since}. Best first:")
     for c in found[:top]:
         cost = max((s.cost or 0 for s in c.signals), default=0)
         money = f", ${cost:,}" if cost else ""
         lines.append(f"  {c.score}  {c.company_name or 'tenant unknown'}, {c.address}, {c.city}{money}")
+    if people:
+        lines.append(f"For a person ({len(people)}):")
+        lines += [f"  {s.company_name or s.address}: {why}" for s, why in people[:top]]
     return "\n".join(lines)
 
 
@@ -306,6 +325,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     rf.add_argument("--days", type=int, default=14)
     rf.add_argument("--top", type=int, default=15)
+    sub.add_parser("demo-day", help="two simulated weeks of ALF's workday on fakes; sends nothing")
     args = parser.parse_args(argv)
     if args.command == "demo":
         print(demo(args.email))
@@ -316,6 +336,10 @@ def main(argv: list[str] | None = None) -> None:
         print(report)
         if not ok:
             sys.exit(1)
+    elif args.command == "demo-day":
+        from bdr.outbound.demo_day import demo_day
+
+        sys.exit(0 if demo_day(get_settings().database_url) else 1)
     elif args.command == "radar-fetch":
         print(radar_fetch(args.days, args.top))
     elif args.command == "hubspot-setup":

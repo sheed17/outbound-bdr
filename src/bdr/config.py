@@ -28,10 +28,15 @@ class Settings(BaseSettings):
     slack_bot_token: SecretStr = SecretStr("")
     slack_signing_secret: SecretStr = SecretStr("")
     slack_channel_id: str = ""
+    # "cards" posts every draft in full. "pings" is for teams working in Claude: Slack only says who needs
+    # a person and why, with the few buttons that matter.
+    slack_style: Literal["cards", "pings"] = "cards"
     team_slack_channel_id: str = ""  # one post per deal ALF makes; empty means off; never posts in live mode
     approver_slack_ids: str = ""
     admin_slack_ids: str = ""
     calls_per_day: int = 50
+    call_first_minutes: int = 30  # a "not now" waits this long (working time) for a BDR to call; 0 is off
+    weekly_report: Literal["on", "off"] = "off"  # the Friday 16:00 Pacific results post
     reply_owner_slack_id: str = ""
     reply_backup_slack_id: str = ""
     # ALF's MCP server: people sign in with Slack (the same Slack app). Empty means the server is off.
@@ -56,7 +61,8 @@ class Settings(BaseSettings):
     tavily_api_key: SecretStr = SecretStr("")
     radar_channel_id: str = ""
 
-    max_new_companies_per_day: int = 12
+    outbound_day: Literal["on", "off"] = "off"  # ALF runs its own workday: 8:00 start, 17:00 recap
+    max_new_companies_per_day: int = 12  # a ceiling, never a target
     apify_token: SecretStr = SecretStr("")
     apify_max_usd_per_run: float = 1
     apify_max_usd_per_day: float = 3

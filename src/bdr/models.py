@@ -123,6 +123,26 @@ class Message(_Row, Base):
     book_at: Mapped[datetime | None] = mapped_column(Utc)  # a reply that books this time: invite first
 
 
+class Meeting(_Row, Base):
+    """One booked meeting: one calendar event. Moving it keeps the row; booking again after it was lost
+    makes the next `round`, still under the same deal."""
+
+    __tablename__ = "meetings"
+    __table_args__ = (UniqueConstraint("contact_id", "sequence_no", "round", name="uq_meetings_round"),)
+    contact_id: Mapped[int] = mapped_column(ForeignKey("contacts.id"), index=True)
+    sequence_no: Mapped[int] = mapped_column(Integer)
+    round: Mapped[int] = mapped_column(Integer, default=1)
+    event_id: Mapped[str | None] = mapped_column(String(200))  # None: no calendar, a person made the invite
+    starts_at: Mapped[datetime] = mapped_column(Utc, index=True)
+    status: Mapped[str] = mapped_column(String(16), default="booked")
+    # booked | done (see meeting_outcome) | cancelled | declined | deleted
+    meeting_outcome: Mapped[str | None] = mapped_column(String(16))  # "held" | "no_show"
+    outcome_by: Mapped[str | None] = mapped_column(String(64))
+    outcome_at: Mapped[datetime | None] = mapped_column(Utc)
+    guest_response: Mapped[str | None] = mapped_column(String(16))  # as last seen, so news is told once
+    ae_response: Mapped[str | None] = mapped_column(String(16))
+
+
 class CallTask(_Row, Base):
     __tablename__ = "call_tasks"
     contact_id: Mapped[int] = mapped_column(ForeignKey("contacts.id"), index=True)

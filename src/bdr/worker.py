@@ -21,7 +21,11 @@ from bdr.company import load_company
 from bdr.config import Settings, get_settings
 from bdr.db import get_session_factory
 from bdr.jobs import Handler, run_due_jobs
+from bdr.memory.extract import ClaudeExtractor
+from bdr.memory.jobs import memory_handlers
+from bdr.outbound.schedule import ensure_outbound_schedule, outbound_handlers
 from bdr.slack import chat_action_handlers
+from bdr.weekly_job import ensure_results_schedule, results_handlers
 from bdr.workflow import Workflow
 
 log = logging.getLogger(__name__)
@@ -56,7 +60,15 @@ def build_handlers(
     calendar = calendar_for(settings, company, mailer, chat, now or datetime.now(UTC))
     wf = Workflow(factory, mailer, crm, chat, writer, reader, settings, calendar=calendar)
     wf.ensure_schedules(now)
-    return {**wf.handlers(), **chat_action_handlers(wf, chat)}
+    ensure_results_schedule(factory, settings, now)
+    ensure_outbound_schedule(wf, settings, now)
+    return {
+        **wf.handlers(),
+        **chat_action_handlers(wf, chat),
+        **results_handlers(factory, chat, settings),
+        **memory_handlers(factory, ClaudeExtractor(llm, settings), settings),
+        **outbound_handlers(wf, settings),
+    }
 
 
 def calendar_for(settings, company, mailer, chat, now: datetime, client=None):
