@@ -110,6 +110,14 @@
 
 - 2026-12-30: Plan 2, Tasks 1 and 2 (city feeds and filter), checked against live data. San José resource: `045b3678-e923-4002-b696-300955bc6d06`, "Last 30 days Building Permits", refreshed daily; the tenant is often named in `FOLDERNAME`, before the "(BEMP 100%)" marker, with square feet in `SQUAREFOOTAGE`. San Francisco permits have no tenant or suite field; the suite or floor is in `description`. Only San José's commercial permits are stored, because home permits name their owners. A business registered without a company form (Inc, LLC and so on) counts as a sole owner and is dropped. Mail drops and coworking are found from the data: 40 or more open registrations at one address since 2023. `LeaseNewsFeed` isn't built: it needs a Tavily key.
 
+- 2026-12-30: ALF runs its own workday (plan 3 Task 7, plan 5 Task 4), behind `OUTBOUND_DAY` (off by default). 8:00 Pacific: next moves at companies in motion, then new companies, then the call list, then one Slack message. 17:00: one recap. The 6:00 to 7:00 research steps and the hot lane wait for the research engine. Choices the plans left open:
+  - An opt-out by one person means ALF starts nobody new at that company. A soft no does the same until the company has rested 90 days.
+  - A person already emailed isn't emailed again after the rest; only someone new is. Restarting the same person is comebacks (plan 5, Task 3).
+  - The routine call list no longer posts one Slack card per call. It's one line in the brief and the full list in Claude (`who_to_call`, `log_a_call`).
+  - Leads a rep adds by hand go to the top of the call list and never get a cold sequence, at any size.
+  - Plan 5's points are kept. One was added: 50 for someone we're already in a conversation with. Someone waiting on us always comes first, whatever the points.
+  - "Top" is 60 or more in the office. It gets two people on day one, the second only if the inboxes have room. The move-in and stacked-signal rules wait for research.
+
 ## Open, for John and Manit later (logged 2026-12-30, relay 021)
 
 - The design blocks companies owned by a rep, but the locked credit rule gives credit to the account's owner. Every BDR was topped up to about 200 owned companies on Dec 22. **Mostly solved (relay 023):** ALF starts on unowned companies (317 graded A or B, 2,109 in all). Working owned but untouched accounts is a later choice for John and Manit.

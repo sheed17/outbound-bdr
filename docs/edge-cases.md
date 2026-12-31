@@ -176,6 +176,16 @@ How this system can break and what it must do instead. From a stress test of all
 | 133 | ALF goes live where HubSpot already posts each deal to the team channel | ALF never posts a second; it only sets the deal fields | Slack log |
 | 134 | The worker restarts and a log job runs again | One line per event (deduped per email, reply and booking) | Slack log |
 | 131 | A note names more than one person or company | Not saved; ALF asks which one | MCP v1 |
+| 141 | The worker dies between creating a contact and starting it, or the morning run is retried | The lead is marked first and finished on the next run; nobody is started or posted about twice | P3 T7 |
+| 142 | The worker was down for days, or starts at 11:00 | Older days are never replayed; today's run happens at once if the workday isn't over | P3 T7 |
+| 143 | A lead's email isn't in ALLOWED_RECIPIENTS | Research only: listed, never made a contact, emailed or put on the call list | P3 T7 |
+| 144 | Someone at a company opts out and we know a colleague | ALF starts nobody new there; people already in motion carry on unless the opt-out was for the company | P3 T7 |
+| 145 | A firm no, then a new trigger at the same company | It still rests the full 90 days; only a rest after silence ends early | P3 T7 |
+| 146 | A person stopped a contact or rejected their draft | ALF doesn't go around that decision to a colleague | P3 T7 |
+| 147 | A second person's trigger expires while the first is being emailed | They are kept as the next person to try, and the email claims no news | P3 T7 |
+| 148 | More good leads than the inboxes can carry, follow-ups included | The rest wait, are checked again, and go first tomorrow | P3 T7 |
+| 149 | Someone says stop on the phone and we have no email for them | The lead is dropped for good; a newer trigger never brings it back | P3 T7 |
+| 150 | `demo-day` is run where DATABASE_URL points at a server | Refused; it only uses its own local database | P3 T7 |
 
 ## Accepted for now
 
