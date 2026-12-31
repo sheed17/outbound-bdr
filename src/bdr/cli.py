@@ -157,10 +157,13 @@ def _service_checks(settings: Settings) -> dict[str, Callable[[], str]]:
         return f"signed in as {WebClient(token=token).auth_test()['user']}"
 
     def hubspot() -> str:
-        from bdr.adapters.hubspot import HubSpotCrm
+        from bdr.adapters.hubspot import HubSpotCrm, permission_problems
         from bdr.company import load_company
 
-        return f"portal {HubSpotCrm(settings, load_company(settings.company)).portal_id}"
+        crm = HubSpotCrm(settings, load_company(settings.company))
+        if problems := permission_problems(crm):
+            raise RuntimeError(f"portal {crm.portal_id}, but " + "; ".join(problems))
+        return f"portal {crm.portal_id}, every permission there"
 
     def gmail() -> str:
         from bdr.adapters.gmail import GmailMailer

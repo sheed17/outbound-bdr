@@ -171,6 +171,7 @@ How this system can break and what it must do instead. From a stress test of all
 | 138 | A permit doesn't name its tenant | Shown as "tenant unknown"; the property owner is never used as the tenant | P2 T1 |
 | 139 | A new firm registers at a mail drop or coworking address | Marked registration only, by suite, so the rest of the tower isn't affected | P2 T2 |
 | 140 | A wiring or plumbing permit follows the main office permit | Dropped as building upkeep unless it also says office build-out | P2 T2 |
+| 141 | The HubSpot key lacks a permission a new feature needs (the companies scopes in the Dec 30 booking test) | `hubspot-setup` and `demo-preflight` probe each object without changing anything and name the missing permission in plain words; the job keeps retrying until it's added | P1, radar-dedupe |
 | 130 | A sign-in code or refresh token is used twice | The second use fails; refresh tokens rotate | MCP v1 |
 | 132 | A team post job is retried after a Slack error | Posted once: recorded before posting, removed again if the post fails | Slack log |
 | 133 | ALF goes live where HubSpot already posts each deal to the team channel | ALF never posts a second; it only sets the deal fields | Slack log |

@@ -507,3 +507,43 @@ def test_setup_makes_the_credit_fields_with_the_bdrs_as_choices(hs):
     made = {json.loads(c.request.content)["name"]: json.loads(c.request.content) for c in props.calls}
     assert [o["value"] for o in made["bdr"]["options"]] == ["Rasheed Samady"]
     assert made["alf_sourced"]["type"] == "bool" and made["alf_trigger"]["type"] == "string"
+
+
+# ------------------------------------------------------------------ permissions (relay 031)
+
+
+def test_every_permission_present_means_no_problems(hs):
+    from bdr.adapters.hubspot import permission_problems
+
+    hs.post(url__regex=r".*/crm/objects/2026-09/\w+/search$").respond(json={"results": []})
+    hs.patch(url__regex=r".*/crm/objects/2026-09/\w+/0$").respond(404)
+    assert permission_problems(crm()) == []
+    patched = [c.request for c in hs.calls if c.request.method == "PATCH"]
+    assert patched and all(r.url.path.endswith("/0") for r in patched)  # a record that can't exist
+
+
+def test_a_missing_permission_is_named_in_plain_words(hs):
+    from bdr.adapters.hubspot import permission_problems
+
+    emails = hs.post(url__regex=r".*/emails/search$").respond(403)
+    hs.post(url__regex=r".*/companies/search$").respond(403, json={"message": "missing scopes"})
+    hs.post(url__regex=r".*/crm/objects/2026-09/\w+/search$").respond(json={"results": []})
+    hs.patch(url__regex=r".*/companies/0$").respond(403)
+    hs.patch(url__regex=r".*/crm/objects/2026-09/\w+/0$").respond(404)
+    assert permission_problems(crm()) == [
+        "can't read companies (add crm.objects.companies.read)",
+        "can't write companies (add crm.objects.companies.write)",
+    ]
+    assert not emails.called  # emails are only logged, never searched
+
+
+def test_setup_says_which_permission_is_missing(hs):
+    hs.post(url__regex=r".*/companies/search$").respond(403)
+    hs.post(url__regex=r".*/crm/objects/2026-09/\w+/search$").respond(json={"results": []})
+    hs.patch(url__regex=r".*/crm/objects/2026-09/\w+/0$").respond(404)
+    hs.get(url__regex=r".*/crm/properties/.*").respond(json={"name": "x"})
+    pipe = {"id": "pipe-1", "label": "BDR Proof", "stages": [{"id": "s", "label": "Discovery"}]}
+    hs.get(url__regex=r".*/crm/pipelines/.*").respond(json={"results": [pipe]})
+    hs.get(url__regex=r".*/crm/owners/.*").respond(json={"results": []})
+    out = setup(crm())
+    assert out.startswith("# MISSING PERMISSION: can't read companies (add crm.objects.companies.read)")

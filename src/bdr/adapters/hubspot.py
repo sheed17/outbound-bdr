@@ -318,10 +318,43 @@ class HubSpotCrm:
 # ------------------------------------------------------------------ hubspot-setup
 
 
+# What the adapter does with each object: emails are only ever logged, never searched.
+PERMISSIONS = {
+    "contacts": ("read", "write"),
+    "companies": ("read", "write"),
+    "deals": ("read", "write"),
+    "tasks": ("read", "write"),
+    "meetings": ("read", "write"),
+    "emails": ("write",),
+}
+
+
+def _denied(crm: HubSpotCrm, method: str, path: str, body: dict) -> bool:
+    """True only on a definite 403. Anything else (an outage, a surprise) is not reported as missing."""
+    try:
+        return crm.http.request(method, path, json=body).status_code == 403
+    except Exception:
+        return False
+
+
+def permission_problems(crm: HubSpotCrm) -> list[str]:
+    """Which HubSpot permissions the token lacks, in plain words. Reading is a search for one record.
+    Writing is an update to record 0, which never exists: allowed gives 404, missing gives 403. Nothing
+    is ever changed."""
+    problems = []
+    for obj, needs in PERMISSIONS.items():
+        if "read" in needs and _denied(crm, "POST", f"/crm/objects/{V}/{obj}/search", {"limit": 1}):
+            problems.append(f"can't read {obj} (add crm.objects.{obj}.read)")
+        if "write" in needs and _denied(crm, "PATCH", f"/crm/objects/{V}/{obj}/0", {"properties": {}}):
+            problems.append(f"can't write {obj} (add crm.objects.{obj}.write)")
+    return problems
+
+
 def setup(crm: HubSpotCrm) -> str:
     """Creates the fields and pipeline this project writes, keeping any that exist. Returns the YAML to
-    paste under `hubspot:` in companies/<slug>.yaml, plus the owners to choose from."""
-    lines = []
+    paste under `hubspot:` in companies/<slug>.yaml, plus the owners to choose from. Missing permissions
+    come first, in plain words."""
+    lines = [f"# MISSING PERMISSION: {p}" for p in permission_problems(crm)]
     for obj, name, label, kind, field, options in FIELDS:
         if crm._call("GET", f"/crm/properties/{V}/{obj}/{name}", missing_ok=True) is not None:
             lines.append(f"# kept {obj}.{name}")
